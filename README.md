@@ -22,9 +22,10 @@
 
 > Android app icon (left) and the Tauri desktop receiver icon (right) in the gold `#fed001` and dark `#2d2d2d` palette.
 
+
 ## Features
 
-**Keyboard and touchpad:** JSON text messages over Wi-Fi WebSocket or Bluetooth RFCOMM feed `/dev/uinput` devices — KeyDeck Keyboard, KeyDeck Mouse, and absolute KeyDeck Touch.
+**Keyboard and touchpad:** JSON text messages over Wi-Fi WebSocket or Bluetooth RFCOMM become real input on the PC — KeyDeck Keyboard, KeyDeck Mouse, and absolute KeyDeck Touch on Linux, `SendInput` on Windows, Quartz on macOS.
 
 **Screen stream and audio:** the PC sends JPEG frames and PCM audio to the phone — tap or drag the stream as an absolute pointer, or route all laptop audio to the phone only (PipeWire/PulseAudio).
 
@@ -32,73 +33,43 @@
 
 **Switch mid-session:** the GAMEPAD button in the header and the KEYDECK button on the gamepad layer swap modes without disconnecting — no reconnect, no lost session.
 
-**Desktop receiver:** a Tauri 2 window starts `server.py` and shows the QR code, URL, Bluetooth name, and log — one binary for Linux, Windows, and macOS.
+**Desktop receiver:** one installer per platform with the server built in — no Python, no terminal. The window starts the server and shows the pairing QR code, URL, Bluetooth name, and log.
 
-## Requirements
+## Download
 
-- Python 3.8+ on the PC, standard library only; OpenCV (`cv2`) is optional for the terminal QR code.
-- Linux: write access to `/dev/uinput` (for example the `input` group or a udev rule).
-- Android: Android 5.0+ (API 21+); build needs JDK (mise) and the Android SDK build-tools/platform.
-- Optional: `ffmpeg` for screen capture and audio; PipeWire or PulseAudio tools for audio; `xrandr` + `cvt` for display fit.
-- Tauri receiver: Rust/Cargo and WebKitGTK (`libwebkit2gtk-4.1-dev`) on Linux.
+Get the latest build from [**GitHub Releases**](https://github.com/muhammadzaini213/Portable-Keydeck/releases/latest):
 
-## Installation
+| Device | File |
+| --- | --- |
+| Android 5.0+ | `KeyDeck.apk` |
+| Windows | `KeyDeck_x.y.z_x64-setup.exe` or `KeyDeck_x.y.z_x64_en-US.msi` |
+| macOS (Apple Silicon) | `KeyDeck_x.y.z_aarch64.dmg` |
+| macOS (Intel) | `KeyDeck_x.y.z_x64.dmg` |
+| Linux | `KeyDeck_x.y.z_amd64.deb`, `KeyDeck-x.y.z-1.x86_64.rpm`, or `KeyDeck_x.y.z_amd64.AppImage` |
+| RetroArch (optional) | `KeyDeck-Gamepad-RetroArch.cfg` |
 
-```bash
-# 1. Clone the repository and enter it
-git clone https://github.com/Lambdasz/KeyDeck.git && cd KeyDeck
+> The builds are not code-signed yet. Windows SmartScreen: **More info → Run anyway**. macOS: right-click the app → **Open**. Android: allow installing from this source when asked.
 
-# 2. Start the PC server (creates the uinput devices)
-python3 server.py --port 8090
+## Getting started
 
-# 3. Optional: protocol test without input devices
-python3 server.py --dry-run --no-bluetooth
+1. Install the receiver on the PC and `KeyDeck.apk` on the phone.
+2. Open **KeyDeck** on the PC and press **Start receiver**; the window shows a QR code.
+3. Open KeyDeck on the phone and scan the QR code (or type the URL shown under it).
 
-# 4. Build the Android APK (no Gradle)
-cd android && ./build.sh && cd ..
+The phone and the PC must be on the same Wi-Fi network, or paired over Bluetooth (Linux).
 
-# 5. Install and start the APK on a USB-connected phone
-adb install -r android/KeyDeck.apk
-adb shell am start -n id.keydeck.app/.MainActivity
+**Per-platform setup (once):**
 
-# 6. Optional: install the RetroArch profile for KeyDeck Gamepad
-bash scripts/keydeck-autoconfig.sh
+- **Linux:** the receiver needs write access to `/dev/uinput`: `sudo usermod -aG input "$USER"`, then log out and back in (or install a udev rule).
+- **Windows:** allow KeyDeck through the firewall when Windows asks (port 8090).
+- **macOS:** allow **Accessibility** (input) and **Screen Recording** (screen stream) for KeyDeck in System Settings → Privacy & Security.
+- **Optional:** install `ffmpeg` for a faster screen stream and for audio; PipeWire or PulseAudio tools for audio; `xrandr` + `cvt` for display fit (Linux).
 
-# 7. Optional: build and install the Tauri desktop receiver
-cd tauri/src-tauri && cargo build --release && cd ../..
-bash scripts/keydeck-receiver-install.sh
-```
+**Bluetooth pairing (Linux, once):** start the receiver, pair the phone with the PC name it shows, then tap **Bluetooth · connect to paired PC** in the app and pick the PC. The receiver keeps the PC discoverable and auto-accepts the pairing request while it runs.
 
-> On Linux, grant `/dev/uinput` once with `sudo usermod -aG input "$USER"` and log out, or install a udev rule.
-> On macOS, allow Accessibility and Screen Recording for the terminal or Python app.
-> On Windows and macOS run `python server.py` or the Tauri receiver; Bluetooth, audio, and display fit are Linux only.
+**RetroArch gamepad (optional):** copy `KeyDeck-Gamepad-RetroArch.cfg` from the release into `~/.config/retroarch/autoconfig/udev/` (or run `bash scripts/keydeck-autoconfig.sh` from a checkout).
 
-## Usage
-
-```bash
-# 1. Run the PC server with the default port 8090
-python3 server.py
-
-# 2. Stop the terminal QR code and use the pairing page instead
-python3 server.py --no-qr
-
-# 3. Disable Bluetooth and use Wi-Fi only
-python3 server.py --no-bluetooth
-
-# 4. Change the Bluetooth RFCOMM channel
-python3 server.py --bt-channel 1
-
-# 5. Launch the Android app straight to a server URL
-adb shell am start -n id.keydeck.app/.MainActivity --es url http://PC_IP:8090
-```
-
-Open `http://127.0.0.1:8090/pair` for the QR code, `http://127.0.0.1:8090/` for the browser keyboard, or `http://127.0.0.1:8090/status` for JSON status.
-
-**Connect the phone:** scan the QR code in the app, type the URL, or tap **Bluetooth · connect to paired PC** and pick the PC from the paired list. The app remembers the last transport.
-
-**Bluetooth pairing (once):** start the server, pair the phone with the PC name shown in the banner, then choose that PC in the app. The server keeps the PC discoverable and auto-accepts the pairing request while it runs.
-
-**Controls:**
+## Controls
 
 - **Keyboard:** ABC / SYM layers, FN row (F1–F12), sticky CTRL/ALT/SHIFT/SUPER, arrows, TAB/CAPS/HOME/END/INS/DEL, auto-shift symbols, repeat on BKSP/DEL.
 - **Top area:** **TOUCHPAD** / **SCREEN** swaps between the touchpad and the streamed PC screen; screen frames are sent only in SCREEN mode.
@@ -160,23 +131,61 @@ Server to phone messages:
 > Screen frames use 800 px / 8 fps over Wi-Fi and 360 px / 2 fps over Bluetooth; audio uses 16 kHz Wi-Fi and 8 kHz Bluetooth, 80 ms chunks. Both run only while a client asked for them.
 > Gamepad mask bits: 0 Triangle, 1 Circle, 2 Cross, 3 Square, 4 L, 5 R, 6 Select, 7 Start, 8 Up, 9 Down, 10 Left, 11 Right, 12 Fast-forward (hold).
 
+## Build from source
+
+Only needed to develop KeyDeck; users should take the files from Releases.
+
+```bash
+# 1. Clone the repository
+git clone https://github.com/muhammadzaini213/Portable-Keydeck.git && cd Portable-Keydeck
+
+# 2. Run the server straight from source (Python 3.8+, standard library only)
+python3 server.py                      # default port 8090
+python3 server.py --dry-run --no-bluetooth   # protocol test, no input devices
+
+# 3. Build the Android APK (no Gradle; JDK + Android SDK build-tools/platform 34)
+cd android && ./build.sh && cd ..
+
+# 4. Run the desktop receiver in dev mode (Rust + WebKitGTK on Linux);
+#    without a bundled server it runs server.py with the system Python
+cd tauri/src-tauri && cargo run
+```
+
+Server options: `--port`, `--bind`, `--no-qr`, `--dry-run`, `--no-bluetooth`, `--bt-channel`. Status JSON is at `http://127.0.0.1:8090/status`, the pairing page at `/pair`.
+
+## Releases
+
+[`.github/workflows/release.yml`](.github/workflows/release.yml) builds everything and publishes one GitHub release:
+
+- **Push to `main`:** release `v<version>-build.<run>`, marked latest.
+- **Tag `vX.Y.Z`:** release `vX.Y.Z`, marked latest; the apps get version `X.Y.Z` (Android `versionCode` `MMmmpp`).
+- **Pull request:** build only.
+
+The server is bundled with PyInstaller for each platform and shipped inside the receiver as a Tauri external binary.
+
+```bash
+git tag v1.0.0 && git push origin v1.0.0
+```
+
+> Optional: set the `ANDROID_KEYSTORE_BASE64` secret (alias `keydeck`, password `android`) so every APK is signed with the same key and installs as an update.
+
 ## Project structure
 
 ```text
-keydeck/
-├── server.py                  # Python server: uinput devices, WebSocket, BT, stream, audio
-├── web/index.html             # Browser keyboard + touchpad
+Portable-Keydeck/
+├── server.py                  # Python server: input devices, WebSocket, BT, stream, audio
 ├── android/                   # Native Android app (Java, no Gradle, API 21+)
 │   ├── src/id/keydeck/app/    # MainActivity, GamepadView, ScreenStreamView, TouchpadView, transports
 │   ├── res/                   # Icon, strings, gold/dark theme
 │   ├── build.sh               # Build APK with Android build-tools directly
 │   └── AndroidManifest.xml
-├── retroarch/udev/            # RetroArch udev autoconfig for KeyDeck Gamepad
-├── scripts/                   # Install, start, receiver install, autoconfig helpers
 ├── tauri/                     # Tauri 2 desktop receiver (Rust, no npm)
-│   ├── src-tauri/             # Rust source, icons, tauri.conf.json
+│   ├── src-tauri/             # Rust source, icons, tauri.conf.json, tauri.bundle.conf.json
 │   └── ui/index.html          # Receiver window UI (gold/dark)
+├── retroarch/udev/            # RetroArch udev autoconfig for KeyDeck Gamepad
+├── scripts/                   # CI version stamping, RetroArch profile installer
 ├── docs/                      # README preview images
+├── .github/workflows/         # Build and release pipeline
 ├── LICENSE
 └── README.md
 ```
@@ -197,4 +206,4 @@ KeyDeck runs on your own devices and local network. It sends input, screen frame
 
 ## Connect
 
-[![GitHub](https://img.shields.io/badge/GitHub-Lambdasz-fed001?style=for-the-badge&logo=github&logoColor=1a1a00)](https://github.com/Lambdasz)
+[![GitHub](https://img.shields.io/badge/GitHub-muhammadzaini213-fed001?style=for-the-badge&logo=github&logoColor=1a1a00)](https://github.com/muhammadzaini213)

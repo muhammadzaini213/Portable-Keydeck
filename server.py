@@ -29,7 +29,6 @@ Standard library only (optional OpenCV for the pairing QR code).
 import argparse
 import atexit
 import base64
-import fcntl
 import hashlib
 import html
 import http.server
@@ -44,6 +43,11 @@ import subprocess
 import sys
 import threading
 import time
+
+try:  # Linux only (uinput ioctls); absent on Windows
+    import fcntl
+except ImportError:  # pragma: no cover - non-Unix platforms
+    fcntl = None
 
 # ---------------------------------------------------------------------------
 # Linux input / uinput constants (see /usr/include/linux/uinput.h)
@@ -2302,17 +2306,7 @@ class DeckHTTPHandler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?", 1)[0]
 
-        if path in ("/", "/index.html"):
-            try:
-                with open(self.server.web_index_path, "rb") as handle:
-                    data = handle.read()
-            except OSError as exc:
-                self._send_bytes(500, "text/plain; charset=utf-8", str(exc).encode())
-                return
-            self._send_bytes(200, "text/html; charset=utf-8", data)
-            return
-
-        if path == "/pair":
+        if path in ("/", "/index.html", "/pair"):
             self._send_bytes(200, "text/html; charset=utf-8", self._pair_page())
             return
 
@@ -2452,11 +2446,6 @@ def main():
                         help="RFCOMM channel for Bluetooth (default 1)")
     args = parser.parse_args()
 
-    base_dir = os.path.dirname(os.path.abspath(__file__))
-    web_index = os.path.join(base_dir, "web", "index.html")
-    if not os.path.isfile(web_index):
-        raise SystemExit(f"File not found: {web_index}")
-
     deck = DeckInput(dry_run=args.dry_run)
     streamer = ScreenStreamer()
     router = AudioRouter()
@@ -2478,7 +2467,6 @@ def main():
     server = DeckHTTPServer((args.bind, args.port), DeckHTTPHandler)
     server.deck = deck
     server.session = session
-    server.web_index_path = web_index
     server.streamer = streamer
     server.audio = audio
     server.router = router

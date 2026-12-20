@@ -72,16 +72,17 @@ jobs:
         include:
           - name: linux
             os: ubuntu-22.04
-            args: ""
             bundle_dir: tauri/src-tauri/target/release/bundle
           - name: windows
             os: windows-latest
-            args: ""
             bundle_dir: tauri/src-tauri/target/release/bundle
-          - name: macos
+          # Two macOS builds: PyInstaller makes the server for the runner's own CPU.
+          - name: macos-arm64
             os: macos-latest
-            args: "--target universal-apple-darwin"
-            bundle_dir: tauri/src-tauri/target/universal-apple-darwin/release/bundle
+            bundle_dir: tauri/src-tauri/target/release/bundle
+          - name: macos-x64
+            os: macos-15-intel
+            bundle_dir: tauri/src-tauri/target/release/bundle
     runs-on: ${{ matrix.os }}
 
     steps:
@@ -100,8 +101,32 @@ jobs:
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
+
+      # The server ships inside the app as a standalone binary, so users need
+      # no Python. Tauri wants external binaries named <name>-<target triple>.
+      - name: Install Python
+        uses: actions/setup-python@v7
         with:
-          targets: ${{ matrix.name == 'macos' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          python-version: "3.12"
+
+      - name: Build bundled server (PyInstaller)
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pyinstaller pillow
+          python -m PyInstaller --onefile --name keydeck-server \
+            --distpath build/server --workpath build/pyinstaller --specpath build server.py
+          triple=$(rustc -vV | sed -n 's/^host: //p')
+          ext=""; [ "$RUNNER_OS" = "Windows" ] && ext=".exe"
+          mkdir -p tauri/src-tauri/binaries
+          cp "build/server/keydeck-server$ext" "tauri/src-tauri/binaries/keydeck-server-$triple$ext"
+          ls -la tauri/src-tauri/binaries
+
+      - name: Smoke-test bundled server
+        shell: bash
+        run: |
+          bin=$(ls tauri/src-tauri/binaries/keydeck-server-*)
+          "$bin" --help
 
       - name: Cache Rust build
         uses: swatinem/rust-cache@v2
@@ -117,7 +142,7 @@ jobs:
       - name: Build app
         working-directory: tauri/src-tauri
         shell: bash
-        run: npx --yes @tauri-apps/cli@^2 build ${{ matrix.args }}
+        run: npx --yes @tauri-apps/cli@^2 build --config tauri.bundle.conf.json
 
       - name: Collect bundles
         shell: bash
@@ -160,6 +185,9 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+
+      - name: Add RetroArch gamepad profile
+        run: cp "retroarch/udev/KeyDeck Gamepad.cfg" dist/KeyDeck-Gamepad-RetroArch.cfg
 
       - name: List release files
         run: ls -la dist

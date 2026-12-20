@@ -189,7 +189,7 @@
       qr.style.display = 'block';
       qrPlaceholder.style.display = 'none';
     } catch (e) {
-      // QR can be unavailable when OpenCV is missing; URL still works.
+      // Status not ready yet; the next poll retries. The URL still works.
     }
   }
 

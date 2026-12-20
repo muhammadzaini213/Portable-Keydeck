@@ -13,6 +13,31 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 struct ServerState(Mutex<Option<Child>>);
 
+/// How to run the KeyDeck server: a bundled binary or `python server.py`.
+enum ServerLaunch {
+    /// Standalone server built with PyInstaller, shipped next to the app binary.
+    Bundled(PathBuf),
+    /// `server.py` run with the system Python (development / source installs).
+    Script(PathBuf),
+}
+
+impl ServerLaunch {
+    fn path(&self) -> &PathBuf {
+        match self {
+            ServerLaunch::Bundled(path) | ServerLaunch::Script(path) => path,
+        }
+    }
+}
+
+/// Bundled server binary: Tauri places external binaries next to the app executable.
+fn bundled_server() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    let name = if cfg!(windows) { "keydeck-server.exe" } else { "keydeck-server" };
+    let path = dir.join(name);
+    path.is_file().then_some(path)
+}
+
 /// Find server.py: env override, bundled resource, then project layout (dev).
 fn server_script(app: &AppHandle) -> Option<PathBuf> {
     if let Ok(custom) = std::env::var("KEYDECK_SERVER") {
@@ -37,6 +62,16 @@ fn server_script(app: &AppHandle) -> Option<PathBuf> {
     None
 }
 
+/// KEYDECK_SERVER (a script) wins, then the bundled binary, then server.py with Python.
+fn server_launch(app: &AppHandle) -> Option<ServerLaunch> {
+    if std::env::var("KEYDECK_SERVER").is_err() {
+        if let Some(bin) = bundled_server() {
+            return Some(ServerLaunch::Bundled(bin));
+        }
+    }
+    server_script(app).map(ServerLaunch::Script)
+}
+
 fn python_bin() -> String {
     if let Ok(custom) = std::env::var("KEYDECK_PYTHON") {
         if !custom.trim().is_empty() {
@@ -59,15 +94,23 @@ fn start_server(app: AppHandle, state: State<'_, ServerState>, port: u16) -> Res
         }
         *guard = None;
     }
-    let script = server_script(&app)
-        .ok_or_else(|| "server.py not found (set KEYDECK_SERVER)".to_string())?;
-    let workdir = script
+    let launch = server_launch(&app)
+        .ok_or_else(|| "KeyDeck server not found (set KEYDECK_SERVER)".to_string())?;
+    let workdir = launch
+        .path()
         .parent()
         .map(|p| p.to_path_buf())
         .unwrap_or_else(|| PathBuf::from("."));
-    let mut cmd = Command::new(python_bin());
-    cmd.arg(&script)
-        .arg("--port")
+    let (program, mut cmd) = match &launch {
+        ServerLaunch::Bundled(bin) => (bin.display().to_string(), Command::new(bin)),
+        ServerLaunch::Script(script) => {
+            let python = python_bin();
+            let mut cmd = Command::new(&python);
+            cmd.arg(script);
+            (python, cmd)
+        }
+    };
+    cmd.arg("--port")
         .arg(port.to_string())
         .arg("--no-qr")
         .current_dir(&workdir)
@@ -80,7 +123,7 @@ fn start_server(app: AppHandle, state: State<'_, ServerState>, port: u16) -> Res
     }
     let mut child = cmd
         .spawn()
-        .map_err(|exc| format!("cannot start {}: {exc}", python_bin()))?;
+        .map_err(|exc| format!("cannot start {program}: {exc}"))?;
     if let Some(stdout) = child.stdout.take() {
         let handle = app.clone();
         thread::spawn(move || {
@@ -154,19 +197,32 @@ fn get_status(port: u16) -> Result<String, String> {
     String::from_utf8(body).map_err(|exc| exc.to_string())
 }
 
+/// Pairing QR code as an SVG data URL, drawn here so the server needs no OpenCV.
 #[tauri::command]
 fn get_qr(port: u16) -> Result<String, String> {
-    let body = http_get(port, "/qr.png")?;
+    let body = http_get(port, "/status")?;
+    let status: serde_json::Value =
+        serde_json::from_slice(&body).map_err(|exc| format!("bad status: {exc}"))?;
+    let url = status
+        .get("pairing_url")
+        .and_then(|value| value.as_str())
+        .ok_or_else(|| "status has no pairing_url".to_string())?;
+    let code = qrcode::QrCode::new(url.as_bytes()).map_err(|exc| exc.to_string())?;
+    let svg = code
+        .render::<qrcode::render::svg::Color>()
+        .min_dimensions(256, 256)
+        .quiet_zone(true)
+        .build();
     Ok(format!(
-        "data:image/png;base64,{}",
-        base64::engine::general_purpose::STANDARD.encode(body)
+        "data:image/svg+xml;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(svg)
     ))
 }
 
 #[tauri::command]
 fn server_location(app: AppHandle) -> String {
-    server_script(&app)
-        .map(|path| path.display().to_string())
+    server_launch(&app)
+        .map(|launch| launch.path().display().to_string())
         .unwrap_or_else(|| "not found".into())
 }
 
