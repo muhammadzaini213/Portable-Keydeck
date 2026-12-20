@@ -39,4 +39,8 @@
     <string name="settings_sound">Bunyi klik</string>
     <string name="settings_vibration">Getar</string>
     <string name="settings_close">Tutup</string>
+    <string name="settings_sensitivity">Kepekaan touchpad</string>
+    <string name="settings_language">Bahasa</string>
+    <string name="lang_system">Ikuti HP</string>
+    <string name="btn_full">PENUH</string>
 </resources>

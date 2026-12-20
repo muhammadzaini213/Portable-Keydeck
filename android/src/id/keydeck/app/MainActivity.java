@@ -38,9 +38,13 @@ import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -87,6 +91,8 @@ public class MainActivity extends Activity
 
     private static final String PREF_SOUND = "feedback_sound";
     private static final String PREF_VIBRATE = "feedback_vibrate";
+    /** "" follows the phone language; otherwise "en" or "in". */
+    private static final String PREF_LANG = "language";
 
     private static final int COLOR_BG = 0xFF1B1B1B;
     private static final int COLOR_PANEL = 0xFF2D2D2D;
@@ -236,6 +242,22 @@ public class MainActivity extends Activity
     // ------------------------------------------------------------------
     // Lifecycle
     // ------------------------------------------------------------------
+    @Override
+    protected void attachBaseContext(Context base) {
+        super.attachBaseContext(withAppLanguage(base));
+    }
+
+    /** Applies the language chosen in settings, if any, on top of the phone's. */
+    private static Context withAppLanguage(Context base) {
+        String lang = base.getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_LANG, "");
+        if (lang == null || lang.isEmpty()) return base;
+        java.util.Locale locale = new java.util.Locale(lang);
+        java.util.Locale.setDefault(locale);
+        Configuration config = new Configuration(base.getResources().getConfiguration());
+        config.setLocale(locale);
+        return base.createConfigurationContext(config);
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -439,19 +461,9 @@ public class MainActivity extends Activity
         header.addView(connectionStatus, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        Button sensDown = makeButton("−", COLOR_TEXT, COLOR_PANEL, COLOR_BORDER);
-        addCompact(header, sensDown);
-
-        sensValue = new TextView(this);
-        sensValue.setTextColor(COLOR_ACCENT);
-        sensValue.setTextSize(12);
-        sensValue.setGravity(Gravity.CENTER);
-        sensValue.setMinWidth(dp(32));
-        header.addView(sensValue, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        Button sensUp = makeButton("+", COLOR_TEXT, COLOR_PANEL, COLOR_BORDER);
-        addCompact(header, sensUp);
+        // Screen stream on/off: gold while the PC screen is shown.
+        viewToggleButton = makeButton(getString(R.string.btn_screen), COLOR_TEXT, COLOR_PANEL_2, COLOR_BORDER);
+        addCompact(header, viewToggleButton);
 
         modeButton = makeButton(getString(R.string.btn_gamepad), COLOR_INK, COLOR_ACCENT, COLOR_ACCENT);
         addCompact(header, modeButton);
@@ -511,8 +523,8 @@ public class MainActivity extends Activity
         streamBox.addView(touchpadView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        streamFullButton = makeButton("⛶", COLOR_TEXT, COLOR_PANEL_2, COLOR_BORDER);
-        streamFullButton.setTextSize(16);
+        streamFullButton = makeButton(getString(R.string.btn_full), COLOR_TEXT, COLOR_PANEL_2, COLOR_BORDER);
+        streamFullButton.setTextSize(11);
         streamFullButton.setPadding(dp(12), dp(4), dp(12), dp(4));
         FrameLayout.LayoutParams fullLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -520,16 +532,6 @@ public class MainActivity extends Activity
         fullLp.topMargin = dp(10);
         fullLp.rightMargin = dp(10);
         streamBox.addView(streamFullButton, fullLp);
-
-        viewToggleButton = makeButton(getString(R.string.btn_touchpad), COLOR_TEXT, COLOR_PANEL_2, COLOR_BORDER);
-        viewToggleButton.setTextSize(11);
-        viewToggleButton.setPadding(dp(10), dp(4), dp(10), dp(4));
-        FrameLayout.LayoutParams toggleLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.START);
-        toggleLp.topMargin = dp(10);
-        toggleLp.leftMargin = dp(10);
-        streamBox.addView(viewToggleButton, toggleLp);
 
         deckLayer.addView(streamBox, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -542,9 +544,6 @@ public class MainActivity extends Activity
         keyboardBox.setPadding(0, dp(6), 0, 0);
         deckLayer.addView(keyboardBox, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        sensDown.setTag("sensDown");
-        sensUp.setTag("sensUp");
 
         rebuildKeyboard();
     }
@@ -1110,10 +1109,6 @@ public class MainActivity extends Activity
             btnDrag.setBackground(roundedBox(dragOn ? COLOR_ACCENT : COLOR_PANEL, 12,
                     dragOn ? COLOR_ACCENT : COLOR_BORDER));
             btnDrag.setTextColor(dragOn ? COLOR_INK : COLOR_TEXT);
-        } else if ("sensDown".equals(view.getTag())) {
-            setSensitivity(sensitivity - 0.1f);
-        } else if ("sensUp".equals(view.getTag())) {
-            setSensitivity(sensitivity + 0.1f);
         }
     }
 
@@ -1307,22 +1302,94 @@ public class MainActivity extends Activity
 
     private void showSettings() {
         final SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-        String[] labels = {getString(R.string.settings_sound), getString(R.string.settings_vibration)};
-        boolean[] checked = {feedbackSound, feedbackVibrate};
-        new AlertDialog.Builder(this)
-                .setTitle(R.string.settings_title)
-                .setMultiChoiceItems(labels, checked, (dialog, which, isChecked) -> {
-                    if (which == 0) {
-                        feedbackSound = isChecked;
-                        prefs.edit().putBoolean(PREF_SOUND, isChecked).apply();
-                    } else {
-                        feedbackVibrate = isChecked;
-                        prefs.edit().putBoolean(PREF_VIBRATE, isChecked).apply();
-                    }
-                    if (isChecked) tapFeedback(null);
-                })
+        final AlertDialog.Builder builder = new AlertDialog.Builder(this).setTitle(R.string.settings_title);
+        final Context ctx = builder.getContext();
+
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+
+        CheckBox sound = new CheckBox(ctx);
+        sound.setText(R.string.settings_sound);
+        sound.setChecked(feedbackSound);
+        sound.setOnCheckedChangeListener((button, isChecked) -> {
+            feedbackSound = isChecked;
+            prefs.edit().putBoolean(PREF_SOUND, isChecked).apply();
+            if (isChecked) tapFeedback(null);
+        });
+        box.addView(sound);
+
+        CheckBox vibrate = new CheckBox(ctx);
+        vibrate.setText(R.string.settings_vibration);
+        vibrate.setChecked(feedbackVibrate);
+        vibrate.setOnCheckedChangeListener((button, isChecked) -> {
+            feedbackVibrate = isChecked;
+            prefs.edit().putBoolean(PREF_VIBRATE, isChecked).apply();
+            if (isChecked) tapFeedback(null);
+        });
+        box.addView(vibrate);
+
+        box.addView(settingsLabel(ctx, R.string.settings_sensitivity));
+        LinearLayout sensRow = new LinearLayout(ctx);
+        sensRow.setOrientation(LinearLayout.HORIZONTAL);
+        sensRow.setGravity(Gravity.CENTER_VERTICAL);
+        Button sensDown = makeButton("−", COLOR_TEXT, COLOR_PANEL, COLOR_BORDER);
+        sensDown.setOnClickListener(v -> setSensitivity(sensitivity - 0.1f));
+        sensRow.addView(sensDown, new LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT));
+        sensValue = new TextView(ctx);
+        sensValue.setTextColor(COLOR_ACCENT);
+        sensValue.setTextSize(16);
+        sensValue.setGravity(Gravity.CENTER);
+        sensRow.addView(sensValue, new LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT));
+        Button sensUp = makeButton("+", COLOR_TEXT, COLOR_PANEL, COLOR_BORDER);
+        sensUp.setOnClickListener(v -> setSensitivity(sensitivity + 0.1f));
+        sensRow.addView(sensUp, new LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT));
+        box.addView(sensRow);
+        updateSensLabel();
+
+        box.addView(settingsLabel(ctx, R.string.settings_language));
+        final String[] codes = {"", "en", "in"};
+        String[] names = {getString(R.string.lang_system), "English", "Bahasa Indonesia"};
+        final String current = prefs.getString(PREF_LANG, "");
+        RadioGroup langs = new RadioGroup(ctx);
+        for (int i = 0; i < codes.length; i++) {
+            RadioButton option = new RadioButton(ctx);
+            option.setId(View.generateViewId());
+            option.setText(names[i]);
+            option.setTag(codes[i]);
+            langs.addView(option);
+            if (codes[i].equals(current)) option.setChecked(true);
+        }
+        box.addView(langs);
+
+        ScrollView scroll = new ScrollView(ctx);
+        scroll.addView(box);
+        final AlertDialog dialog = builder
+                .setView(scroll)
                 .setPositiveButton(R.string.settings_close, null)
-                .show();
+                .create();
+        dialog.setOnDismissListener(d -> sensValue = null);
+        langs.setOnCheckedChangeListener((group, checkedId) -> {
+            View picked = group.findViewById(checkedId);
+            if (picked == null) return;
+            String code = (String) picked.getTag();
+            if (code.equals(prefs.getString(PREF_LANG, ""))) return;
+            // commit() so the new activity reads the choice in attachBaseContext.
+            prefs.edit().putString(PREF_LANG, code).commit();
+            dialog.dismiss();
+            recreate();
+        });
+        dialog.show();
+    }
+
+    private TextView settingsLabel(Context ctx, int text) {
+        TextView label = new TextView(ctx);
+        label.setText(text);
+        label.setTextColor(COLOR_MUTED);
+        label.setTextSize(12);
+        label.setAllCaps(true);
+        label.setPadding(0, dp(14), 0, dp(6));
+        return label;
     }
 
     // ------------------------------------------------------------------
@@ -1501,7 +1568,9 @@ public class MainActivity extends Activity
         if (mouseBar != null) mouseBar.setVisibility(visibility);
         if (audioBar != null) audioBar.setVisibility(visibility);
         if (keyboardBox != null) keyboardBox.setVisibility(visibility);
-        if (streamFullButton != null) streamFullButton.setText(on ? getString(R.string.btn_exit) : "⛶");
+        if (streamFullButton != null) {
+            streamFullButton.setText(getString(on ? R.string.btn_exit : R.string.btn_full));
+        }
         applyViewMode();
         if (deckVisible && client != null) {
             sendDisplayFit();
@@ -1532,8 +1601,9 @@ public class MainActivity extends Activity
                     ? View.VISIBLE : View.GONE);
         }
         if (viewToggleButton != null) {
-            viewToggleButton.setText(getString(streamMode ? R.string.btn_touchpad : R.string.btn_screen));
-            viewToggleButton.setVisibility(streamFullscreen ? View.GONE : View.VISIBLE);
+            viewToggleButton.setBackground(roundedBox(streamMode ? COLOR_ACCENT : COLOR_PANEL_2, 8,
+                    streamMode ? COLOR_ACCENT : COLOR_BORDER));
+            viewToggleButton.setTextColor(streamMode ? COLOR_INK : COLOR_TEXT);
         }
     }
 
