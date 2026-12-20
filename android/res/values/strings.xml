@@ -10,7 +10,7 @@
     <string name="connect">Connect</string>
     <string name="enter_valid_url">Enter a valid URL</string>
     <string name="status_connecting">connecting…</string>
-    <string name="status_connected">connected · Wi-Fi</string>
+    <string name="status_connected">connected</string>
     <string name="status_retrying">disconnected · retrying…</string>
     <string name="stream_disconnected">disconnected</string>
     <string name="stream_starting">PC screen · starting…</string>

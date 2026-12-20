@@ -1333,6 +1333,7 @@ public class MainActivity extends Activity
         LinearLayout sensRow = new LinearLayout(ctx);
         sensRow.setOrientation(LinearLayout.HORIZONTAL);
         sensRow.setGravity(Gravity.CENTER_VERTICAL);
+        sensRow.setPadding(dp(6), 0, 0, 0);
         Button sensDown = makeButton("−", COLOR_TEXT, COLOR_PANEL, COLOR_BORDER);
         sensDown.setOnClickListener(v -> setSensitivity(sensitivity - 0.1f));
         sensRow.addView(sensDown, new LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -1388,7 +1389,7 @@ public class MainActivity extends Activity
         label.setTextColor(COLOR_MUTED);
         label.setTextSize(12);
         label.setAllCaps(true);
-        label.setPadding(0, dp(14), 0, dp(6));
+        label.setPadding(dp(6), dp(14), 0, dp(6));
         return label;
     }
 

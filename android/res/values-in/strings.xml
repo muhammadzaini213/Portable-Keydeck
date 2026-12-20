@@ -9,7 +9,7 @@
     <string name="connect">Hubungkan</string>
     <string name="enter_valid_url">Masukkan URL yang valid</string>
     <string name="status_connecting">menghubungkan…</string>
-    <string name="status_connected">terhubung · Wi-Fi</string>
+    <string name="status_connected">terhubung</string>
     <string name="status_retrying">terputus · mencoba lagi…</string>
     <string name="stream_disconnected">terputus</string>
     <string name="stream_starting">layar PC · memulai…</string>
