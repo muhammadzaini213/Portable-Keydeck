@@ -158,8 +158,10 @@ Server options: `--port`, `--bind`, `--no-qr`, `--dry-run`, `--no-bluetooth`, `-
 [`.github/workflows/release.yml`](.github/workflows/release.yml) builds everything and publishes one GitHub release:
 
 - **Push to `main`:** release `v<version>+<run>` (for example `v0.1.0+5`), marked latest.
-- **Tag `vX.Y.Z`:** release `vX.Y.Z`, marked latest; the apps get version `X.Y.Z` (Android `versionCode` `MMmmpp`).
+- **Tag `vX.Y.Z`:** release `vX.Y.Z`, marked latest; the apps get version `X.Y.Z`.
 - **Pull request:** build only.
+
+Every build stamps its version into `tauri.conf.json`, `Cargo.toml`, `Cargo.lock` and the Android manifest. The base version is `version` in `tauri.conf.json` (bump it there for a new minor or major line); the Android `versionCode` is the CI run number, so every APK installs as an update of the previous one.
 
 The server is bundled with PyInstaller for each platform and shipped inside the receiver as a Tauri external binary.
 
