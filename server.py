@@ -2429,6 +2429,31 @@ class DeckHTTPServer(http.server.ThreadingHTTPServer):
 # Main
 # ---------------------------------------------------------------------------
 
+def watch_parent_pipe(server):
+    """Stop the server once stdin reaches EOF.
+
+    The desktop receiver keeps the write end of our stdin open and closes it to
+    stop us. The OS also closes it when the receiver exits or crashes, so the
+    server cannot be left running in the background. This works through the
+    PyInstaller one-file launcher too, because the real Python process inherits
+    the same pipe.
+    """
+    stream = getattr(sys.stdin, "buffer", None)
+    if stream is None:
+        return
+
+    def wait_for_eof():
+        try:
+            while stream.read(4096):
+                pass
+        except (OSError, ValueError):
+            pass
+        print("[deck] receiver closed the control pipe; stopping.")
+        server.shutdown()
+
+    threading.Thread(target=wait_for_eof, name="parent-pipe", daemon=True).start()
+
+
 def main():
     try:
         sys.stdout.reconfigure(line_buffering=True)
@@ -2446,6 +2471,9 @@ def main():
                         help="do not start the Bluetooth RFCOMM listener")
     parser.add_argument("--bt-channel", type=int, default=BT_CHANNEL_DEFAULT,
                         help="RFCOMM channel for Bluetooth (default 1)")
+    parser.add_argument("--exit-on-stdin-close", action="store_true",
+                        help="stop when stdin closes (used by the desktop receiver, so the "
+                             "server never outlives it)")
     args = parser.parse_args()
 
     deck = DeckInput(dry_run=args.dry_run)
@@ -2510,7 +2538,6 @@ def main():
     if args.dry_run:
         print(" Mode             : dry-run (no uinput devices)")
     print(f" Server           : http://{args.bind}:{args.port}")
-    print(f" Browser page     : http://127.0.0.1:{args.port}/")
     print(f" Pairing URL      : {pair_url}")
     print(f" Pairing page     : http://127.0.0.1:{args.port}/pair")
     if addresses:
@@ -2529,6 +2556,8 @@ def main():
             print()
 
     atexit.register(deck.close)
+    if args.exit_on_stdin_close:
+        watch_parent_pipe(server)
     try:
         server.serve_forever(poll_interval=0.2)
     except KeyboardInterrupt:

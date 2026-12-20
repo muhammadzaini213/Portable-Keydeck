@@ -113,7 +113,11 @@ fn start_server(app: AppHandle, state: State<'_, ServerState>, port: u16) -> Res
     cmd.arg("--port")
         .arg(port.to_string())
         .arg("--no-qr")
+        .arg("--exit-on-stdin-close")
         .current_dir(&workdir)
+        // The server stops when this pipe closes: on Stop, on window close,
+        // and also when the receiver crashes, because the OS closes it then.
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     #[cfg(windows)]
@@ -146,12 +150,28 @@ fn start_server(app: AppHandle, state: State<'_, ServerState>, port: u16) -> Res
     Ok("started".into())
 }
 
+/// Stop the server: close its stdin so it shuts down cleanly (releasing the
+/// virtual input devices and audio routing), then kill it if it hangs.
+/// Closing the pipe also reaches the real Python process behind the
+/// PyInstaller one-file launcher, which a plain kill of the launcher would miss.
+fn shutdown_child(child: &mut Child) {
+    drop(child.stdin.take());
+    for _ in 0..50 {
+        match child.try_wait() {
+            Ok(Some(_)) => return,
+            Ok(None) => thread::sleep(Duration::from_millis(100)),
+            Err(_) => break,
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 #[tauri::command]
 fn stop_server(app: AppHandle, state: State<'_, ServerState>) -> Result<(), String> {
     let mut guard = state.0.lock().map_err(|_| "state lock failed".to_string())?;
     if let Some(mut child) = guard.take() {
-        let _ = child.kill();
-        let _ = child.wait();
+        shutdown_child(&mut child);
     }
     let _ = app.emit("server-state", false);
     Ok(())
@@ -230,8 +250,7 @@ fn stop_child(app: &AppHandle) {
     if let Some(state) = app.try_state::<ServerState>() {
         if let Ok(mut guard) = state.0.lock() {
             if let Some(mut child) = guard.take() {
-                let _ = child.kill();
-                let _ = child.wait();
+                shutdown_child(&mut child);
             }
         }
     }
