@@ -2,10 +2,6 @@ package id.keydeck.app;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.bluetooth.BluetoothAdapter;
-import android.bluetooth.BluetoothDevice;
-import android.bluetooth.BluetoothManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -52,7 +48,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -65,8 +60,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Screen 2: portrait deck with status header, mouse buttons, the streamed PC
  *           screen (ScreenStreamView, touch = absolute pointer input, with a
  *           fullscreen toggle) and a native keyboard built from Android Button
- *           widgets. Input goes to keydeck/server.py as JSON text frames over
- *           WebSocket or Bluetooth.
+ *           widgets. Input goes to the KeyDeck receiver as JSON text frames over
+ *           WebSocket.
  *
  * Minimum supported version: Android 5.0 Lollipop (API 21).
  */
@@ -76,24 +71,19 @@ public class MainActivity extends Activity
         DeckBridge.Callback {
 
     private static final int REQUEST_CAMERA = 1001;
-    private static final int REQUEST_BT = 1002;
     private static final int DEFAULT_PORT = 8090;
-    private static final int BT_CHANNEL = 1;
     private static final long RECONNECT_DELAY_MS = 1500;
 
     private static final String PREFS = "keydeck";
     private static final String PREF_SERVER = "server";
     private static final String PREF_SENS = "sens";
-    private static final String PREF_TRANSPORT = "transport";
-    private static final String PREF_BT_MAC = "bt_mac";
-    private static final String PREF_BT_NAME = "bt_name";
     private static final String PREF_VIEW_MODE = "view_mode";
     private static final String PREF_AUDIO = "audio";
     private static final String PREF_AUDIO_ONLY = "audio_only";
     private static final String PREF_MODE = "mode";
 
-    private static final String SCAN_HINT = "Scan the QR code, or use Bluetooth below";
-    private static final String CAMERA_DENIED_HINT = "Camera permission denied - enter URL or use Bluetooth";
+    private static final String SCAN_HINT = "Scan the QR code, or enter the URL below";
+    private static final String CAMERA_DENIED_HINT = "Camera permission denied - enter the URL below";
 
     private static final int COLOR_BG = 0xFF1B1B1B;
     private static final int COLOR_PANEL = 0xFF2D2D2D;
@@ -127,7 +117,6 @@ public class MainActivity extends Activity
     private TextView scannerStatus;
     private EditText urlInput;
     private Button connectButton;
-    private Button btButton;
 
     private View statusDot;
     private TextView connectionStatus;
@@ -180,10 +169,8 @@ public class MainActivity extends Activity
     private boolean cameraRequested = false;
     private boolean autoTried = false;
     private boolean skipNextResumeConnect = false;
-    private String transportMode = "wlan";
     private String lastHost = null;
     private int lastPort = DEFAULT_PORT;
-    private String lastBtMac = null;
 
     private float sensitivity = 1.6f;
     private boolean dragOn = false;
@@ -197,9 +184,7 @@ public class MainActivity extends Activity
 
     private final Runnable reconnectRunnable = () -> {
         if (!deckVisible) return;
-        if ("bt".equals(transportMode)) {
-            if (lastBtMac != null) connectBluetooth(lastBtMac);
-        } else if (lastHost != null) {
+        if (lastHost != null) {
             connectSocket(lastHost, lastPort);
         }
     };
@@ -389,13 +374,6 @@ public class MainActivity extends Activity
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         bottomPanel.addView(urlRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        btButton = makeButton("Bluetooth · connect to paired PC", COLOR_TEXT,
-                COLOR_PANEL_2, COLOR_BORDER);
-        LinearLayout.LayoutParams btLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        btLp.topMargin = dp(6);
-        bottomPanel.addView(btButton, btLp);
 
         FrameLayout.LayoutParams panelLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1067,8 +1045,6 @@ public class MainActivity extends Activity
     public void onClick(View view) {
         if (view == connectButton) {
             connectManual();
-        } else if (view == btButton) {
-            pickBluetoothDevice();
         } else if (view == pairButton) {
             showScanner();
         } else if (view == streamFullButton) {
@@ -1264,17 +1240,6 @@ public class MainActivity extends Activity
     public void onRequestPermissionsResult(int requestCode, String[] permissions,
                                            int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == REQUEST_BT) {
-            boolean granted = grantResults.length > 0
-                    && grantResults[0] == PackageManager.PERMISSION_GRANTED;
-            if (granted) {
-                BluetoothAdapter adapter = getBluetoothAdapter();
-                if (adapter != null) showBluetoothDevices(adapter);
-            } else {
-                Toast.makeText(this, "Bluetooth permission denied", Toast.LENGTH_SHORT).show();
-            }
-            return;
-        }
         if (requestCode != REQUEST_CAMERA) return;
         boolean granted = grantResults.length > 0
                 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
@@ -1284,75 +1249,6 @@ public class MainActivity extends Activity
         } else {
             scannerStatus.setText(CAMERA_DENIED_HINT);
         }
-    }
-
-    // ------------------------------------------------------------------
-    // Bluetooth pairing + connection
-    // ------------------------------------------------------------------
-    private BluetoothAdapter getBluetoothAdapter() {
-        BluetoothManager manager = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
-        return manager != null ? manager.getAdapter() : null;
-    }
-
-    private boolean hasBtPermission() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            return true;
-        }
-        return checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
-                == PackageManager.PERMISSION_GRANTED;
-    }
-
-    private void pickBluetoothDevice() {
-        BluetoothAdapter adapter = getBluetoothAdapter();
-        if (adapter == null) {
-            Toast.makeText(this, "This phone has no Bluetooth", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        if (!hasBtPermission()) {
-            requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, REQUEST_BT);
-            return;
-        }
-        showBluetoothDevices(adapter);
-    }
-
-    private void showBluetoothDevices(BluetoothAdapter adapter) {
-        if (!adapter.isEnabled()) {
-            Toast.makeText(this, "Turn on Bluetooth first", Toast.LENGTH_SHORT).show();
-            try {
-                startActivity(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE));
-            } catch (Exception ignored) {
-            }
-            return;
-        }
-        Set<BluetoothDevice> bonded;
-        try {
-            bonded = adapter.getBondedDevices();
-        } catch (SecurityException exc) {
-            Toast.makeText(this, "Bluetooth permission needed", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        final List<BluetoothDevice> devices = new ArrayList<>(bonded);
-        if (devices.isEmpty()) {
-            Toast.makeText(this, "Pair with your PC in Bluetooth settings first",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
-        String[] labels = new String[devices.size()];
-        for (int i = 0; i < devices.size(); i++) {
-            BluetoothDevice device = devices.get(i);
-            String name = null;
-            try {
-                name = device.getName();
-            } catch (SecurityException ignored) {
-            }
-            if (name == null || name.isEmpty()) name = "Device";
-            labels[i] = name + "\n" + device.getAddress();
-        }
-        AlertDialog.Builder builder = new AlertDialog.Builder(this);
-        builder.setTitle("Choose your paired PC");
-        builder.setItems(labels, (dialog, which) -> connectToBluetooth(devices.get(which)));
-        builder.setNegativeButton("Cancel", (dialog, which) -> dialog.dismiss());
-        builder.show();
     }
 
     // ------------------------------------------------------------------
@@ -1418,44 +1314,18 @@ public class MainActivity extends Activity
         int port = separator > 0 ? Integer.parseInt(address.substring(separator + 1)) : DEFAULT_PORT;
         lastHost = host;
         lastPort = port;
-        transportMode = "wlan";
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                .putString(PREF_TRANSPORT, "wlan")
                 .putString(PREF_SERVER, address).apply();
         showDeck();
         if (streamView != null) streamView.setHint("connecting…");
         connectSocket(host, port);
     }
 
-    private void connectToBluetooth(BluetoothDevice device) {
-        String mac = device.getAddress();
-        String name = null;
-        try {
-            name = device.getName();
-        } catch (SecurityException ignored) {
-        }
-        connectToBluetoothMac(mac, name != null && !name.isEmpty() ? name : mac);
-    }
-
-    private void connectToBluetoothMac(String mac, String name) {
-        lastBtMac = mac;
-        transportMode = "bt";
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                .putString(PREF_TRANSPORT, "bt")
-                .putString(PREF_BT_MAC, mac)
-                .putString(PREF_BT_NAME, name)
-                .apply();
-        showDeck();
-        if (streamView != null) streamView.setHint("connecting…");
-        connectBluetooth(mac);
-    }
-
     @Override
     public void onSocketOpen() {
         mainHandler.post(() -> {
             if (client == null) return;
-            setStatus("bt".equals(transportMode) ? "connected · Bluetooth" : "connected · Wi-Fi",
-                    COLOR_OK);
+            setStatus("connected · Wi-Fi", COLOR_OK);
             client.sendReset();
             if (gamepadMode && gamepadView != null) {
                 client.sendGamepad(gamepadView.getStateMask(),
@@ -1647,28 +1517,6 @@ public class MainActivity extends Activity
         socketClient.connect(host, port);
     }
 
-    private void connectBluetooth(final String mac) {
-        mainHandler.removeCallbacks(reconnectRunnable);
-        skipNextResumeConnect = true;
-        shutdownClient();
-        BluetoothAdapter adapter = getBluetoothAdapter();
-        if (adapter == null) {
-            setStatus("Bluetooth not available", COLOR_BAD);
-            return;
-        }
-        BluetoothDevice device;
-        try {
-            device = adapter.getRemoteDevice(mac);
-        } catch (Exception exc) {
-            setStatus("Bluetooth device not found", COLOR_BAD);
-            return;
-        }
-        DeckBtClient btClient = new DeckBtClient(new DeckBridge(this));
-        client = btClient;
-        setStatus("connecting…", COLOR_WARN);
-        btClient.connect(device, BT_CHANNEL);
-    }
-
     // ------------------------------------------------------------------
     // Screen switching + lifecycle
     // ------------------------------------------------------------------
@@ -1836,9 +1684,7 @@ public class MainActivity extends Activity
         super.onResume();
         applyImmersive();
         if (deckVisible) {
-            boolean isBt = "bt".equals(transportMode);
-            boolean hasTarget = isBt ? lastBtMac != null : lastHost != null;
-            if (hasTarget) {
+            if (lastHost != null) {
                 if (skipNextResumeConnect) {
                     skipNextResumeConnect = false;
                 } else {
@@ -1848,20 +1694,11 @@ public class MainActivity extends Activity
         } else if (!autoTried) {
             autoTried = true;
             SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-            if ("bt".equals(prefs.getString(PREF_TRANSPORT, "wlan"))) {
-                String mac = prefs.getString(PREF_BT_MAC, null);
-                if (mac != null && hasBtPermission()) {
-                    connectToBluetoothMac(mac, prefs.getString(PREF_BT_NAME, mac));
-                } else {
-                    startScannerIfPossible();
-                }
+            String saved = prefs.getString(PREF_SERVER, null);
+            if (saved != null && parseServerAddress(saved) != null) {
+                connectToAddress(parseServerAddress(saved));
             } else {
-                String saved = prefs.getString(PREF_SERVER, null);
-                if (saved != null && parseServerAddress(saved) != null) {
-                    connectToAddress(parseServerAddress(saved));
-                } else {
-                    startScannerIfPossible();
-                }
+                startScannerIfPossible();
             }
         } else {
             startScannerIfPossible();

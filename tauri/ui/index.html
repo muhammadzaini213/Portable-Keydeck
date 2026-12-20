@@ -117,13 +117,14 @@
         </div>
       </div>
       <div class="url" id="pairUrl">—</div>
-      <div class="hint">Wi-Fi (same network) or Bluetooth. The Android app also has a URL field and a Bluetooth button.</div>
+      <div class="hint">Phone and PC on the same Wi-Fi network (or USB tethering). The Android app also has a URL field.</div>
     </div>
 
     <div class="card">
       <h2>Receiver status</h2>
       <div class="row"><span class="k">Address</span><span class="v" id="infoUrl">—</span></div>
-      <div class="row"><span class="k">Bluetooth</span><span class="v" id="infoBt">—</span></div>
+      <div class="row"><span class="k">Screen stream</span><span class="v" id="infoScreen">—</span></div>
+      <div class="row"><span class="k">Audio stream</span><span class="v" id="infoAudio">—</span></div>
       <div class="row"><span class="k">Phone audio only</span><span class="v">toggle in the Android app (OUT: PHONE ONLY)</span></div>
       <div class="row"><span class="k">Display fit</span><span class="v">automatic in fullscreen stream</span></div>
       <h2 style="margin-top:6px">Log</h2>
@@ -144,7 +145,8 @@
   const qrPlaceholder = document.getElementById('qrPlaceholder');
   const pairUrl = document.getElementById('pairUrl');
   const infoUrl = document.getElementById('infoUrl');
-  const infoBt = document.getElementById('infoBt');
+  const infoScreen = document.getElementById('infoScreen');
+  const infoAudio = document.getElementById('infoAudio');
   const logBox = document.getElementById('log');
   const serverPath = document.getElementById('serverPath');
 
@@ -172,7 +174,8 @@
       qrPlaceholder.style.display = 'block';
       pairUrl.textContent = '—';
       infoUrl.textContent = '—';
-      infoBt.textContent = '—';
+      infoScreen.textContent = '—';
+      infoAudio.textContent = '—';
       clearTimeout(pollTimer);
     } else {
       pollStatus();
@@ -204,9 +207,8 @@
       stateText.textContent = 'receiver running';
       pairUrl.textContent = status.pairing_url || ('http://' + location.hostname + ':' + port + '/');
       infoUrl.textContent = 'http://127.0.0.1:' + port + '/';
-      infoBt.textContent = status.bluetooth_name
-        ? status.bluetooth_name + ' · channel ' + status.bluetooth_channel
-        : 'unavailable';
+      infoScreen.textContent = status.screen_stream || '—';
+      infoAudio.textContent = status.audio_stream || '—';
       refreshQr(port);
     } catch (e) {
       if (running) {

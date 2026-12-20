@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Receiver window: app commands plus core events (server log and state).",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

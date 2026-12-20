@@ -21,7 +21,7 @@ Report it privately through GitHub instead:
 Please include:
 
 - what the problem is and what an attacker could do with it,
-- the affected component (PC receiver / `server.py`, Android app, or the build pipeline), platform and KeyDeck version,
+- the affected component (PC receiver / server in `tauri/src-tauri/server`, Android app, or the build pipeline), platform and KeyDeck version,
 - steps to reproduce, or a proof of concept,
 - any fix you have in mind.
 
@@ -31,8 +31,8 @@ You should get a first reply within 7 days. Once the issue is confirmed, a fix g
 
 Keep these in mind when deciding whether something is a vulnerability:
 
-- **KeyDeck controls the PC.** Anything that connects to the receiver can type, click and read the screen. The server listens on the local network (port 8090) and over Bluetooth RFCOMM on Linux, and **has no authentication yet**. Only run the receiver on networks you trust, and stop it when you are not using it.
-- **Traffic is not encrypted.** Input, screen frames and audio go over plain WebSocket or RFCOMM.
+- **KeyDeck controls the PC.** Anything that connects to the receiver can type, click and read the screen. The server listens on the local network (port 8090) and **has no authentication yet**. Only run the receiver on networks you trust, and stop it when you are not using it.
+- **Traffic is not encrypted.** Input, screen frames and audio go over plain WebSocket.
 - **Linux input** goes through `/dev/uinput`; the user running the receiver needs write access to it.
 - **Builds are not code-signed** yet. Download installers and the APK only from this repository's Releases page.
 

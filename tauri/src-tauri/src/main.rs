@@ -1,238 +1,86 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
-use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
-use std::sync::Mutex;
-use std::thread;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
 
 use base64::Engine as _;
+use keydeck_server::{Config, Logger, Server};
 use tauri::{AppHandle, Emitter, Manager, State};
 
-struct ServerState(Mutex<Option<Child>>);
-
-/// How to run the KeyDeck server: a bundled binary or `python server.py`.
-enum ServerLaunch {
-    /// Standalone server built with PyInstaller, shipped next to the app binary.
-    Bundled(PathBuf),
-    /// `server.py` run with the system Python (development / source installs).
-    Script(PathBuf),
-}
-
-impl ServerLaunch {
-    fn path(&self) -> &PathBuf {
-        match self {
-            ServerLaunch::Bundled(path) | ServerLaunch::Script(path) => path,
-        }
-    }
-}
-
-/// Bundled server binary: Tauri places external binaries next to the app executable.
-fn bundled_server() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let dir = exe.parent()?;
-    let name = if cfg!(windows) { "keydeck-server.exe" } else { "keydeck-server" };
-    let path = dir.join(name);
-    path.is_file().then_some(path)
-}
-
-/// Find server.py: env override, bundled resource, then project layout (dev).
-fn server_script(app: &AppHandle) -> Option<PathBuf> {
-    if let Ok(custom) = std::env::var("KEYDECK_SERVER") {
-        let path = PathBuf::from(custom);
-        if path.is_file() {
-            return Some(path);
-        }
-    }
-    if let Ok(dir) = app.path().resource_dir() {
-        let path = dir.join("server.py");
-        if path.is_file() {
-            return Some(path);
-        }
-    }
-    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("..")
-        .join("server.py");
-    if dev.is_file() {
-        return Some(dev);
-    }
-    None
-}
-
-/// KEYDECK_SERVER (a script) wins, then the bundled binary, then server.py with Python.
-fn server_launch(app: &AppHandle) -> Option<ServerLaunch> {
-    if std::env::var("KEYDECK_SERVER").is_err() {
-        if let Some(bin) = bundled_server() {
-            return Some(ServerLaunch::Bundled(bin));
-        }
-    }
-    server_script(app).map(ServerLaunch::Script)
-}
-
-fn python_bin() -> String {
-    if let Ok(custom) = std::env::var("KEYDECK_PYTHON") {
-        if !custom.trim().is_empty() {
-            return custom;
-        }
-    }
-    if cfg!(windows) {
-        "python".to_string()
-    } else {
-        "python3".to_string()
-    }
-}
+/// The KeyDeck server runs inside the receiver process.
+struct ServerState(Mutex<Option<Server>>);
 
 #[tauri::command]
-fn start_server(app: AppHandle, state: State<'_, ServerState>, port: u16) -> Result<String, String> {
-    let mut guard = state.0.lock().map_err(|_| "state lock failed".to_string())?;
-    if let Some(child) = guard.as_mut() {
-        if matches!(child.try_wait(), Ok(None)) {
-            return Ok("already running".into());
-        }
-        *guard = None;
+async fn start_server(
+    app: AppHandle,
+    state: State<'_, ServerState>,
+    port: u16,
+) -> Result<String, String> {
+    let mut guard = state
+        .0
+        .lock()
+        .map_err(|_| "state lock failed".to_string())?;
+    if guard.is_some() {
+        return Ok("already running".into());
     }
-    let launch = server_launch(&app)
-        .ok_or_else(|| "KeyDeck server not found (set KEYDECK_SERVER)".to_string())?;
-    let workdir = launch
-        .path()
-        .parent()
-        .map(|p| p.to_path_buf())
-        .unwrap_or_else(|| PathBuf::from("."));
-    let (program, mut cmd) = match &launch {
-        ServerLaunch::Bundled(bin) => (bin.display().to_string(), Command::new(bin)),
-        ServerLaunch::Script(script) => {
-            let python = python_bin();
-            let mut cmd = Command::new(&python);
-            cmd.arg(script);
-            (python, cmd)
-        }
-    };
-    cmd.arg("--port")
-        .arg(port.to_string())
-        .arg("--no-qr")
-        .arg("--exit-on-stdin-close")
-        .current_dir(&workdir)
-        // The server stops when this pipe closes: on Stop, on window close,
-        // and also when the receiver crashes, because the OS closes it then.
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    let mut child = cmd
-        .spawn()
-        .map_err(|exc| format!("cannot start {program}: {exc}"))?;
-    if let Some(stdout) = child.stdout.take() {
-        let handle = app.clone();
-        thread::spawn(move || {
-            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                let _ = handle.emit("server-log", line);
-            }
-            let _ = handle.emit("server-state", false);
-        });
-    }
-    if let Some(stderr) = child.stderr.take() {
-        let handle = app.clone();
-        thread::spawn(move || {
-            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-                let _ = handle.emit("server-log", line);
-            }
-        });
-    }
-    *guard = Some(child);
+    let handle = app.clone();
+    let log: Logger = Arc::new(move |line: &str| {
+        let _ = handle.emit("server-log", line.to_string());
+    });
+    let server = Server::start(Config::new(port, log))?;
+    *guard = Some(server);
     let _ = app.emit("server-state", true);
     Ok("started".into())
 }
 
-/// Stop the server: close its stdin so it shuts down cleanly (releasing the
-/// virtual input devices and audio routing), then kill it if it hangs.
-/// Closing the pipe also reaches the real Python process behind the
-/// PyInstaller one-file launcher, which a plain kill of the launcher would miss.
-fn shutdown_child(child: &mut Child) {
-    drop(child.stdin.take());
-    for _ in 0..50 {
-        match child.try_wait() {
-            Ok(Some(_)) => return,
-            Ok(None) => thread::sleep(Duration::from_millis(100)),
-            Err(_) => break,
+/// Stop the server: closes every phone connection, stops the streams,
+/// restores audio routing and the display mode, removes the virtual devices.
+fn stop(app: &AppHandle) {
+    if let Some(state) = app.try_state::<ServerState>() {
+        let server = state.0.lock().ok().and_then(|mut guard| guard.take());
+        if let Some(mut server) = server {
+            server.stop();
         }
     }
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 #[tauri::command]
-fn stop_server(app: AppHandle, state: State<'_, ServerState>) -> Result<(), String> {
-    let mut guard = state.0.lock().map_err(|_| "state lock failed".to_string())?;
-    if let Some(mut child) = guard.take() {
-        shutdown_child(&mut child);
-    }
+async fn stop_server(app: AppHandle) -> Result<(), String> {
+    stop(&app);
     let _ = app.emit("server-state", false);
     Ok(())
 }
 
 #[tauri::command]
 fn server_running(state: State<'_, ServerState>) -> bool {
-    if let Ok(mut guard) = state.0.lock() {
-        if let Some(child) = guard.as_mut() {
-            if matches!(child.try_wait(), Ok(None)) {
-                return true;
-            }
-            *guard = None;
-        }
-    }
-    false
+    state.0.lock().map(|guard| guard.is_some()).unwrap_or(false)
 }
 
-fn http_get(port: u16, path: &str) -> Result<Vec<u8>, String> {
-    let addr = format!("127.0.0.1:{port}");
-    let mut stream = TcpStream::connect(&addr).map_err(|exc| exc.to_string())?;
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
-    let request = format!(
-        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
-    );
-    stream
-        .write_all(request.as_bytes())
-        .map_err(|exc| exc.to_string())?;
-    let mut response = Vec::new();
-    stream
-        .read_to_end(&mut response)
-        .map_err(|exc| exc.to_string())?;
-    let split = response
-        .windows(4)
-        .position(|window| window == b"\r\n\r\n")
-        .ok_or_else(|| "bad HTTP response".to_string())?;
-    Ok(response[split + 4..].to_vec())
+fn with_server<T>(
+    state: &State<'_, ServerState>,
+    f: impl FnOnce(&Server) -> T,
+) -> Result<T, String> {
+    let guard = state
+        .0
+        .lock()
+        .map_err(|_| "state lock failed".to_string())?;
+    guard
+        .as_ref()
+        .map(f)
+        .ok_or_else(|| "server not running".to_string())
 }
 
 #[tauri::command]
-fn get_status(port: u16) -> Result<String, String> {
-    let body = http_get(port, "/status")?;
-    String::from_utf8(body).map_err(|exc| exc.to_string())
+fn get_status(state: State<'_, ServerState>, port: u16) -> Result<String, String> {
+    let _ = port;
+    with_server(&state, Server::status_json)
 }
 
-/// Pairing QR code as an SVG data URL, drawn here so the server needs no OpenCV.
+/// Pairing QR code as an SVG data URL.
 #[tauri::command]
-fn get_qr(port: u16) -> Result<String, String> {
-    let body = http_get(port, "/status")?;
-    let status: serde_json::Value =
-        serde_json::from_slice(&body).map_err(|exc| format!("bad status: {exc}"))?;
-    let url = status
-        .get("pairing_url")
-        .and_then(|value| value.as_str())
-        .ok_or_else(|| "status has no pairing_url".to_string())?;
-    let code = qrcode::QrCode::new(url.as_bytes()).map_err(|exc| exc.to_string())?;
-    let svg = code
-        .render::<qrcode::render::svg::Color>()
-        .min_dimensions(256, 256)
-        .quiet_zone(true)
-        .build();
+fn get_qr(state: State<'_, ServerState>, port: u16) -> Result<String, String> {
+    let _ = port;
+    let url = with_server(&state, Server::pairing_url)?;
+    let svg = keydeck_server::qr::svg(&url).ok_or_else(|| "cannot draw the QR code".to_string())?;
     Ok(format!(
         "data:image/svg+xml;base64,{}",
         base64::engine::general_purpose::STANDARD.encode(svg)
@@ -240,20 +88,41 @@ fn get_qr(port: u16) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn server_location(app: AppHandle) -> String {
-    server_launch(&app)
-        .map(|launch| launch.path().display().to_string())
-        .unwrap_or_else(|| "not found".into())
+fn server_location() -> String {
+    "built-in server".into()
 }
 
-fn stop_child(app: &AppHandle) {
-    if let Some(state) = app.try_state::<ServerState>() {
-        if let Ok(mut guard) = state.0.lock() {
-            if let Some(mut child) = guard.take() {
-                shutdown_child(&mut child);
-            }
+/// SIGINT/SIGTERM (Ctrl+C, logout, kill) exit through Tauri, so the server
+/// still restores audio routing and the display mode on the way out.
+#[cfg(unix)]
+fn exit_on_signals(app: AppHandle) {
+    use std::io::Read;
+    use std::os::unix::io::FromRawFd;
+    use std::sync::atomic::{AtomicI32, Ordering};
+
+    static PIPE_WRITE: AtomicI32 = AtomicI32::new(-1);
+    extern "C" fn on_signal(_: libc::c_int) {
+        let fd = PIPE_WRITE.load(Ordering::Relaxed);
+        if fd >= 0 {
+            unsafe { libc::write(fd, b"x".as_ptr() as *const libc::c_void, 1) };
         }
     }
+    let mut fds = [0; 2];
+    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+        return;
+    }
+    PIPE_WRITE.store(fds[1], Ordering::Relaxed);
+    unsafe {
+        libc::signal(libc::SIGINT, on_signal as *const () as libc::sighandler_t);
+        libc::signal(libc::SIGTERM, on_signal as *const () as libc::sighandler_t);
+    }
+    let mut reader = unsafe { std::fs::File::from_raw_fd(fds[0]) };
+    std::thread::spawn(move || {
+        let mut byte = [0u8; 1];
+        if reader.read(&mut byte).is_ok() {
+            app.exit(0);
+        }
+    });
 }
 
 fn main() {
@@ -269,10 +138,12 @@ fn main() {
         ])
         .build(tauri::generate_context!())
         .expect("failed to build KeyDeck");
+    #[cfg(unix)]
+    exit_on_signals(app.handle().clone());
 
     app.run(|app_handle, event| {
         if let tauri::RunEvent::Exit = event {
-            stop_child(app_handle);
+            stop(app_handle);
         }
     });
 }
