@@ -101,7 +101,8 @@
   .receiver .bar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
   .receiver .bar b { color: var(--accent); letter-spacing: .18em; font-size: 13px; }
   .receiver .bar .pill { margin-left: auto; padding: 4px 9px; font-size: 10.5px; }
-  .receiver .body { display: grid; grid-template-columns: 120px 1fr; gap: 10px; }
+  .receiver .body { display: grid; grid-template-columns: 1fr 120px; gap: 10px; }
+  .receiver .body .qr { order: 2; }
   .qr {
     width: 120px; height: 120px; border-radius: 10px; background: #fff; padding: 8px;
     display: grid; grid-template-columns: repeat(9, 1fr); gap: 2px;
@@ -166,8 +167,8 @@
   .dl h3 { margin: 0; font-size: 17px; }
   .dl .req { color: var(--muted); font-size: 12.5px; margin: -6px 0 0; }
   .dl .files { display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
-  .dl .files .btn { justify-content: space-between; font-size: 13px; padding: 9px 12px; }
-  .dl .files .btn small { font-family: var(--mono); font-size: 11px; opacity: .75; }
+  .dl .files .btn { flex-direction: column; align-items: flex-start; gap: 2px; font-size: 13px; padding: 9px 12px; }
+  .dl .files .btn small { font-family: var(--mono); font-size: 11px; opacity: .75; white-space: nowrap; }
   .release-meta { margin: 18px 0 0; font-size: 13px; color: var(--muted); }
   .release-meta code { font-family: var(--mono); color: var(--accent); }
 
