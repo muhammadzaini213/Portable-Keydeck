@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KeyDeck: your phone as keyboard, touchpad, screen and gamepad</title>
+<meta name="description" content="KeyDeck turns an Android phone into a PC keyboard, touchpad, second screen, audio player and gamepad. Download, install, scan the QR code.">
+<meta name="theme-color" content="#1b1b1b">
+<link rel="icon" type="image/png" href="icon.png">
+<meta property="og:title" content="KeyDeck">
+<meta property="og:description" content="Your Android phone as a PC keyboard, touchpad, screen, audio player and gamepad.">
+<meta property="og:image" content="icon.png">
+<style>
+  :root {
+    --bg: #1b1b1b;
+    --panel: #2d2d2d;
+    --panel2: #3a3a3a;
+    --border: #4a4a4a;
+    --accent: #fed001;
+    --accent-bg: #3a3200;
+    --ink-on-accent: #1a1a00;
+    --text: #f2f2f2;
+    --muted: #9a9a9a;
+    --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    line-height: 1.55; -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--accent); }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 22px; }
+
+  /* Header: same wordmark and pill as the receiver window */
+  header.top {
+    position: sticky; top: 0; z-index: 10; background: rgba(27,27,27,.92);
+    backdrop-filter: blur(8px); border-bottom: 1px solid #2d2d2d;
+  }
+  header.top .wrap { display: flex; align-items: center; gap: 12px; height: 60px; }
+  .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; }
+  .brand img { width: 30px; height: 30px; border-radius: 8px; }
+  .wordmark {
+    margin: 0; font-size: 18px; letter-spacing: .18em; text-transform: uppercase;
+    color: var(--accent); font-weight: 700;
+  }
+  nav { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+  nav a {
+    color: var(--muted); text-decoration: none; font-size: 13px; padding: 7px 10px;
+    border-radius: 10px; letter-spacing: .04em;
+  }
+  nav a:hover { color: var(--text); background: var(--panel); }
+  @media (max-width: 640px) { nav a.opt { display: none; } }
+
+  /* Buttons, pills and cards from the receiver UI */
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px; font: inherit; font-size: 14px;
+    color: var(--text); background: var(--panel2); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px 16px; text-decoration: none; cursor: pointer;
+    transition: border-color .15s, background .15s;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--ink-on-accent); font-weight: 600; }
+  .btn.primary:hover { background: #ffe03d; }
+  .btn.ghost { background: var(--panel); border-color: var(--accent); color: var(--accent); }
+  .pill {
+    display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px;
+    border-radius: 999px; background: var(--panel); border: 1px solid var(--border);
+    font-size: 12px; color: var(--muted);
+  }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px #fed00188; }
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 18px;
+  }
+  .label {
+    margin: 0 0 10px; font-size: 11px; letter-spacing: .16em; text-transform: uppercase;
+    color: var(--muted); font-weight: 600;
+  }
+  section { padding: 72px 0; }
+  section + section { border-top: 1px solid #262626; }
+  h2.title { margin: 0 0 8px; font-size: 28px; line-height: 1.2; }
+  p.lead { margin: 0 0 28px; color: var(--muted); max-width: 640px; }
+
+  /* Hero */
+  .hero { padding: 64px 0 72px; }
+  .hero .wrap { display: grid; grid-template-columns: 1.1fr .9fr; gap: 40px; align-items: center; }
+  @media (max-width: 860px) { .hero .wrap { grid-template-columns: 1fr; } }
+  .hero h1 { margin: 16px 0 14px; font-size: clamp(32px, 5vw, 50px); line-height: 1.08; letter-spacing: -.01em; }
+  .hero h1 em { font-style: normal; color: var(--accent); }
+  .hero p { margin: 0 0 26px; color: var(--muted); font-size: 17px; max-width: 520px; }
+  .cta { display: flex; gap: 10px; flex-wrap: wrap; }
+  .fine { margin-top: 14px; font-size: 12.5px; color: var(--muted); }
+
+  /* Phone + receiver mock, drawn in CSS */
+  .stage { position: relative; height: 420px; }
+  .receiver {
+    position: absolute; right: 0; top: 0; width: 86%; background: var(--panel);
+    border: 1px solid var(--border); border-radius: 16px; padding: 14px; box-shadow: 0 30px 60px #0008;
+  }
+  .receiver .bar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .receiver .bar b { color: var(--accent); letter-spacing: .18em; font-size: 13px; }
+  .receiver .bar .pill { margin-left: auto; padding: 4px 9px; font-size: 10.5px; }
+  .receiver .body { display: grid; grid-template-columns: 120px 1fr; gap: 10px; }
+  .qr {
+    width: 120px; height: 120px; border-radius: 10px; background: #fff; padding: 8px;
+    display: grid; grid-template-columns: repeat(9, 1fr); gap: 2px;
+  }
+  .qr i { background: #1b1b1b; border-radius: 1px; }
+  .qr i.o { background: transparent; }
+  .lines { display: flex; flex-direction: column; gap: 8px; }
+  .lines .url { font-family: var(--mono); font-size: 11px; color: var(--accent); background: #1b1b1b; border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; }
+  .lines .log { flex: 1; background: #141414; border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; font-family: var(--mono); font-size: 10px; color: #bdbdbd; line-height: 1.6; }
+  .phone {
+    position: absolute; left: 0; bottom: 0; width: 210px; height: 360px; background: #111;
+    border: 2px solid #3a3a3a; border-radius: 28px; padding: 12px 9px; box-shadow: 0 30px 60px #000a;
+    display: flex; flex-direction: column; gap: 7px;
+  }
+  .phone .head { display: flex; justify-content: space-between; align-items: center; padding: 0 3px; }
+  .phone .head b { color: var(--accent); font-size: 10px; letter-spacing: .16em; }
+  .phone .head span { font-size: 8px; color: var(--ink-on-accent); background: var(--accent); border-radius: 6px; padding: 2px 6px; font-weight: 700; }
+  .phone .pad { flex: 1; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; position: relative; overflow: hidden; }
+  .phone .pad::after {
+    content: ""; position: absolute; width: 16px; height: 16px; border-radius: 50%;
+    background: var(--accent); box-shadow: 0 0 16px var(--accent); left: 58%; top: 40%;
+    animation: glide 5s ease-in-out infinite;
+  }
+  @keyframes glide { 0%,100% { left: 30%; top: 60%; } 50% { left: 66%; top: 30%; } }
+  @media (prefers-reduced-motion: reduce) { .phone .pad::after { animation: none; } }
+  .kb { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; }
+  .kb i { height: 16px; background: var(--panel2); border-radius: 4px; }
+  .kb i.g { background: var(--accent-bg); border: 1px solid var(--accent); }
+  @media (max-width: 860px) { .stage { height: 400px; max-width: 520px; } }
+  @media (max-width: 480px) { .phone { width: 170px; height: 300px; } .receiver { width: 92%; } }
+
+  /* Features */
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  @media (max-width: 860px) { .grid3 { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 560px) { .grid3 { grid-template-columns: 1fr; } }
+  .feature h3 { margin: 0 0 6px; font-size: 16px; }
+  .feature p { margin: 0; color: var(--muted); font-size: 14px; }
+  .icon {
+    width: 38px; height: 38px; border-radius: 10px; background: var(--accent-bg);
+    border: 1px solid var(--accent); display: grid; place-items: center; margin-bottom: 14px;
+  }
+  .icon svg { width: 20px; height: 20px; stroke: var(--accent); fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* Steps */
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; counter-reset: step; }
+  @media (max-width: 760px) { .steps { grid-template-columns: 1fr; } }
+  .step { position: relative; padding-top: 52px; }
+  .step::before {
+    counter-increment: step; content: counter(step); position: absolute; top: 16px; left: 18px;
+    width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: var(--ink-on-accent);
+    font-weight: 700; font-size: 13px; display: grid; place-items: center;
+  }
+  .step h3 { margin: 0 0 6px; font-size: 16px; }
+  .step p { margin: 0; color: var(--muted); font-size: 14px; }
+
+  /* Downloads */
+  .downloads { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  @media (max-width: 900px) { .downloads { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 520px) { .downloads { grid-template-columns: 1fr; } }
+  .dl { display: flex; flex-direction: column; gap: 12px; }
+  .dl.mine { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .dl h3 { margin: 0; font-size: 17px; }
+  .dl .req { color: var(--muted); font-size: 12.5px; margin: -6px 0 0; }
+  .dl .files { display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
+  .dl .files .btn { justify-content: space-between; font-size: 13px; padding: 9px 12px; }
+  .dl .files .btn small { font-family: var(--mono); font-size: 11px; opacity: .75; }
+  .release-meta { margin: 18px 0 0; font-size: 13px; color: var(--muted); }
+  .release-meta code { font-family: var(--mono); color: var(--accent); }
+
+  /* Platform table: same rows as the receiver status card */
+  .table { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #3a3a3a; }
+  th { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  td:first-child { color: var(--text); }
+  td.y { color: var(--accent); }
+  td.n { color: var(--muted); }
+
+  .notes { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 760px) { .notes { grid-template-columns: 1fr; } }
+  .notes ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 14px; }
+  .notes li { margin: 6px 0; }
+  .notes li b { color: var(--text); font-weight: 600; }
+  code.k { font-family: var(--mono); font-size: 12.5px; color: var(--accent); background: #1b1b1b; border: 1px solid var(--border); border-radius: 6px; padding: 1px 6px; }
+
+  footer { border-top: 1px solid #262626; padding: 30px 0 40px; color: var(--muted); font-size: 13px; }
+  footer .wrap { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  footer .spacer { flex: 1; }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#"><img src="icon.png" alt=""><span class="wordmark">KeyDeck</span></a>
+    <nav>
+      <a class="opt" href="#features">Features</a>
+      <a class="opt" href="#start">How it works</a>
+      <a class="opt" href="#platforms">Platforms</a>
+      <a href="#download">Download</a>
+      <a href="https://github.com/muhammadzaini213/Portable-Keydeck">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="wrap">
+      <div>
+        <span class="pill"><span class="dot"></span>Free · open source · no account</span>
+        <h1>Your phone is the <em>keyboard</em>, touchpad, screen and gamepad.</h1>
+        <p>KeyDeck turns an Android phone into a full remote for your PC: type, move the pointer, watch the screen, hear the audio and play games. Install it on both devices and scan the QR code.</p>
+        <div class="cta">
+          <a class="btn primary" href="#download" id="heroDownload">Download KeyDeck</a>
+          <a class="btn ghost" href="https://github.com/muhammadzaini213/Portable-Keydeck">View on GitHub</a>
+        </div>
+        <div class="fine">Windows · macOS · Linux receiver &nbsp;·&nbsp; Android 5.0+ app</div>
+      </div>
+
+      <div class="stage" aria-hidden="true">
+        <div class="receiver">
+          <div class="bar"><b>KEYDECK</b><span class="pill"><span class="dot"></span>1 phone connected</span></div>
+          <div class="body">
+            <div class="qr" id="mockQr"></div>
+            <div class="lines">
+              <div class="url">http://192.168.1.20:8090/</div>
+              <div class="log">[deck] keyboard ready<br>[deck] touchpad ready<br>[ws] phone connected<br>[screen] 800px · 8 fps</div>
+            </div>
+          </div>
+        </div>
+        <div class="phone">
+          <div class="head"><b>KEYDECK</b><span>GAMEPAD</span></div>
+          <div class="pad"></div>
+          <div class="kb">
+            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+            <i class="g"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="g"></i>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="features">
+    <div class="wrap">
+      <div class="label">Features</div>
+      <h2 class="title">One app, five devices</h2>
+      <p class="lead">Everything runs between your phone and your PC over Wi-Fi or Bluetooth. Switch modes in the middle of a session without reconnecting.</p>
+      <div class="grid3">
+        <div class="card feature">
+          <div class="icon"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></div>
+          <h3>Full keyboard</h3>
+          <p>ABC and symbol layers, F1–F12, sticky Ctrl/Alt/Shift/Super, arrows, Home/End/Del and key repeat.</p>
+        </div>
+        <div class="card feature">
+          <div class="icon"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M4 15h16M12 15v6"/></svg></div>
+          <h3>Touchpad</h3>
+          <p>Move, click, drag and scroll like on a laptop touchpad, with two-finger right click and scrolling.</p>
+        </div>
+        <div class="card feature">
+          <div class="icon"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg></div>
+          <h3>PC screen on the phone</h3>
+          <p>See the desktop and control it by touch. Fullscreen mode follows phone rotation and, on Linux, matches the PC resolution to the phone.</p>
+        </div>
+        <div class="card feature">
+          <div class="icon"><svg viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg></div>
+          <h3>PC audio on the phone</h3>
+          <p>Stream laptop audio to the phone, or send it to the phone only. Sound returns to the laptop when you disconnect.</p>
+        </div>
+        <div class="card feature">
+          <div class="icon"><svg viewBox="0 0 24 24"><path d="M6 11h4M8 9v4M15 12h.01M18 10h.01"/><path d="M17.3 5H6.7a4 4 0 0 0-4 3.6L2 15a3 3 0 0 0 5.4 1.8L9 15h6l1.6 1.8A3 3 0 0 0 22 15l-.7-6.4A4 4 0 0 0 17.3 5z"/></svg></div>
+          <h3>Gamepad</h3>
+          <p>Analog stick, D-pad, face buttons, L/R, combo and hold-to-fast-forward, with a RetroArch profile. The layout is editable.</p>
+        </div>
+        <div class="card feature">
+          <div class="icon"><svg viewBox="0 0 24 24"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg></div>
+          <h3>Wi-Fi or Bluetooth</h3>
+          <p>Pair with a QR code over Wi-Fi, or connect to a paired PC over Bluetooth on Linux. No cables needed.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="start">
+    <div class="wrap">
+      <div class="label">How it works</div>
+      <h2 class="title">Ready in under a minute</h2>
+      <p class="lead">No terminal, no Python, no setup files. The receiver includes everything it needs.</p>
+      <div class="steps">
+        <div class="card step">
+          <h3>Install on the PC</h3>
+          <p>Download the receiver for Windows, macOS or Linux and open <b>KeyDeck</b>.</p>
+        </div>
+        <div class="card step">
+          <h3>Install on the phone</h3>
+          <p>Install <code class="k">KeyDeck.apk</code> on any Android 5.0 or newer phone.</p>
+        </div>
+        <div class="card step">
+          <h3>Scan and go</h3>
+          <p>Press <b>Start receiver</b> on the PC and scan the QR code with the phone. You are connected.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="download">
+    <div class="wrap">
+      <div class="label">Download</div>
+      <h2 class="title">Get KeyDeck</h2>
+      <p class="lead">Every file comes from the latest GitHub release. Your platform is highlighted.</p>
+      <div class="downloads">
+        <div class="card dl" data-os="android">
+          <h3>Android</h3>
+          <p class="req">Android 5.0 or newer</p>
+          <div class="files" data-files="android"></div>
+        </div>
+        <div class="card dl" data-os="windows">
+          <h3>Windows</h3>
+          <p class="req">Windows 10 or 11, 64-bit</p>
+          <div class="files" data-files="windows"></div>
+        </div>
+        <div class="card dl" data-os="mac">
+          <h3>macOS</h3>
+          <p class="req">Apple Silicon or Intel</p>
+          <div class="files" data-files="mac"></div>
+        </div>
+        <div class="card dl" data-os="linux">
+          <h3>Linux</h3>
+          <p class="req">64-bit, X11 or Wayland</p>
+          <div class="files" data-files="linux"></div>
+        </div>
+      </div>
+      <p class="release-meta" id="releaseMeta">Loading the latest release… <a href="https://github.com/muhammadzaini213/Portable-Keydeck/releases/latest">Open GitHub Releases</a></p>
+    </div>
+  </section>
+
+  <section id="platforms">
+    <div class="wrap">
+      <div class="label">Platforms</div>
+      <h2 class="title">What works where</h2>
+      <p class="lead">Linux has every feature. Windows and macOS cover keyboard, touchpad and screen over Wi-Fi.</p>
+      <div class="card table">
+        <table>
+          <thead><tr><th>Feature</th><th>Linux</th><th>Windows</th><th>macOS</th></tr></thead>
+          <tbody>
+            <tr><td>Keyboard + touchpad</td><td class="y">Yes</td><td class="y">Yes</td><td class="y">Yes</td></tr>
+            <tr><td>Screen stream</td><td class="y">Yes</td><td class="y">Yes</td><td class="y">Yes</td></tr>
+            <tr><td>Wi-Fi pairing</td><td class="y">Yes</td><td class="y">Yes</td><td class="y">Yes</td></tr>
+            <tr><td>Bluetooth</td><td class="y">Yes</td><td class="n">Wi-Fi only</td><td class="n">Wi-Fi only</td></tr>
+            <tr><td>Gamepad</td><td class="y">Yes</td><td class="n">Not yet</td><td class="n">Not yet</td></tr>
+            <tr><td>Audio to phone</td><td class="y">Yes</td><td class="n">Not yet</td><td class="n">Not yet</td></tr>
+            <tr><td>Fit PC resolution to phone</td><td class="y">Yes</td><td class="n">Not yet</td><td class="n">Not yet</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="setup">
+    <div class="wrap">
+      <div class="label">First run</div>
+      <h2 class="title">A few one-time permissions</h2>
+      <p class="lead">The installers are not code-signed yet, so your system may ask before the first launch.</p>
+      <div class="notes">
+        <div class="card">
+          <div class="label">Opening the installer</div>
+          <ul>
+            <li><b>Windows:</b> on the SmartScreen warning choose <i>More info → Run anyway</i>, and allow KeyDeck through the firewall.</li>
+            <li><b>macOS:</b> right-click the app and choose <i>Open</i>, then allow Accessibility and Screen Recording.</li>
+            <li><b>Android:</b> allow installing apps from this source when asked.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="label">Linux and extras</div>
+          <ul>
+            <li><b>Linux input:</b> run <code class="k">sudo usermod -aG input $USER</code> once, then log out and back in.</li>
+            <li><b>Audio and faster stream:</b> install <code class="k">ffmpeg</code> (optional).</li>
+            <li><b>RetroArch:</b> copy <code class="k">KeyDeck-Gamepad-RetroArch.cfg</code> into <code class="k">~/.config/retroarch/autoconfig/udev/</code>.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span class="wordmark" style="font-size:13px">KeyDeck</span>
+    <span>Runs on your own devices and network. No analytics, no accounts, no cloud.</span>
+    <span class="spacer"></span>
+    <a href="https://github.com/muhammadzaini213/Portable-Keydeck">GitHub</a>
+    <a href="https://github.com/muhammadzaini213/Portable-Keydeck/blob/main/LICENSE">MIT License</a>
+  </div>
+</footer>
+
+<script>
+(function () {
+  // Decorative QR-like pattern for the receiver mock.
+  var qr = document.getElementById('mockQr');
+  var pattern = '111101111100010001101110101101010101101110101100010001111101111000000000101101010';
+  for (var i = 0; i < 81; i++) {
+    var cell = document.createElement('i');
+    if (pattern[i] !== '1') cell.className = 'o';
+    qr.appendChild(cell);
+  }
+
+  var REPO = 'muhammadzaini213/Portable-Keydeck';
+  var RELEASES = 'https://github.com/' + REPO + '/releases/latest';
+
+  // Which release files belong to which card, in display order.
+  var GROUPS = {
+    android: [{ test: /\.apk$/i, label: 'Android app' }],
+    windows: [
+      { test: /-setup\.exe$/i, label: 'Installer' },
+      { test: /\.msi$/i, label: 'MSI package' }
+    ],
+    mac: [
+      { test: /aarch64\.dmg$/i, label: 'Apple Silicon' },
+      { test: /(x64|x86_64)\.dmg$/i, label: 'Intel' },
+      { test: /universal\.dmg$/i, label: 'Universal' }
+    ],
+    linux: [
+      { test: /\.deb$/i, label: 'Debian / Ubuntu' },
+      { test: /\.rpm$/i, label: 'Fedora / openSUSE' },
+      { test: /\.AppImage$/i, label: 'AppImage' },
+      { test: /\.cfg$/i, label: 'RetroArch profile' }
+    ]
+  };
+
+  function ext(name) {
+    var m = name.match(/\.([A-Za-z]+)$/);
+    return m ? m[1].toLowerCase() : '';
+  }
+  function sizeMb(bytes) { return (bytes / 1048576).toFixed(1) + ' MB'; }
+
+  function fallback(container) {
+    container.innerHTML = '';
+    var a = document.createElement('a');
+    a.className = 'btn';
+    a.href = RELEASES;
+    a.textContent = 'Open GitHub Releases';
+    container.appendChild(a);
+  }
+
+  function detectOs() {
+    var ua = navigator.userAgent || '';
+    if (/Android/i.test(ua)) return 'android';
+    if (/Windows/i.test(ua)) return 'windows';
+    if (/Mac OS X|Macintosh/i.test(ua)) return 'mac';
+    if (/Linux|X11/i.test(ua)) return 'linux';
+    return '';
+  }
+
+  var mine = detectOs();
+  if (mine) {
+    var card = document.querySelector('.dl[data-os="' + mine + '"]');
+    if (card) card.classList.add('mine');
+  }
+
+  var containers = document.querySelectorAll('[data-files]');
+  var meta = document.getElementById('releaseMeta');
+
+  fetch('https://api.github.com/repos/' + REPO + '/releases/latest', { headers: { Accept: 'application/vnd.github+json' } })
+    .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(function (release) {
+      var assets = release.assets || [];
+      var firstForMine = null;
+      Array.prototype.forEach.call(containers, function (container) {
+        var key = container.getAttribute('data-files');
+        container.innerHTML = '';
+        (GROUPS[key] || []).forEach(function (group, index) {
+          var asset = assets.filter(function (a) { return group.test.test(a.name); })[0];
+          if (!asset) return;
+          var a = document.createElement('a');
+          a.className = 'btn' + (container.children.length === 0 ? ' primary' : '');
+          a.href = asset.browser_download_url;
+          a.innerHTML = '<span></span><small></small>';
+          a.firstChild.textContent = group.label;
+          a.lastChild.textContent = '.' + ext(asset.name) + ' · ' + sizeMb(asset.size);
+          container.appendChild(a);
+          if (key === mine && !firstForMine) firstForMine = asset;
+        });
+        if (!container.children.length) fallback(container);
+      });
+      var published = release.published_at ? new Date(release.published_at).toLocaleDateString() : '';
+      meta.innerHTML = 'Latest release <code></code>' + (published ? ' · ' + published : '') +
+        ' · <a href="' + release.html_url + '">Release notes and all files</a>';
+      meta.querySelector('code').textContent = release.tag_name;
+      if (firstForMine) {
+        var hero = document.getElementById('heroDownload');
+        hero.href = firstForMine.browser_download_url;
+        hero.textContent = 'Download for ' + { android: 'Android', windows: 'Windows', mac: 'macOS', linux: 'Linux' }[mine];
+      }
+    })
+    .catch(function () {
+      Array.prototype.forEach.call(containers, fallback);
+      meta.innerHTML = 'Could not load the release list. <a href="' + RELEASES + '">Open GitHub Releases</a>';
+    });
+})();
+</script>
+</body>
+</html>
