@@ -1,0 +1,599 @@
+//! KeyDeck PC server: turns phone messages into keyboard, mouse, touch and
+//! gamepad input, and streams the PC screen and audio back to the phone.
+//!
+//! The desktop receiver runs it in-process ([`Server::start`] / [`Server::stop`]).
+//!
+//! HTTP on one port (8090 by default):
+//!
+//! * `/ws` - WebSocket, one JSON message per text frame (see the README protocol table)
+//! * `/status` - JSON status
+//! * `/`, `/pair` - pairing page with a QR code (`/qr.png`)
+
+pub mod audio;
+pub mod capture;
+pub mod display;
+pub mod hub;
+pub mod input;
+pub mod net;
+pub mod qr;
+pub mod session;
+pub mod stream;
+pub mod util;
+pub mod ws;
+
+use std::collections::HashMap;
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use audio::{AudioRouter, AudioStreamer};
+use display::DisplaySizer;
+use input::Deck;
+use stream::ScreenStreamer;
+use util::{py_json_opt, py_json_str};
+
+/// Receives the server's log lines.
+pub type Logger = Arc<dyn Fn(&str) + Send + Sync>;
+
+pub const DEFAULT_PORT: u16 = 8090;
+
+pub struct Config {
+    pub port: u16,
+    pub bind: String,
+    /// Create no input devices (protocol testing).
+    pub dry_run: bool,
+    /// Write the uinput events to this file instead of real devices.
+    pub event_log: Option<PathBuf>,
+    pub log: Logger,
+}
+
+impl Config {
+    pub fn new(port: u16, log: Logger) -> Config {
+        Config {
+            port,
+            bind: "0.0.0.0".into(),
+            dry_run: false,
+            event_log: None,
+            log,
+        }
+    }
+}
+
+/// Everything a connection needs.
+pub struct Services {
+    pub deck: Deck,
+    pub streamer: Arc<ScreenStreamer>,
+    pub audio: AudioStreamer,
+    pub router: Arc<AudioRouter>,
+    pub display: DisplaySizer,
+    pub log: Logger,
+    pub dry_run: bool,
+}
+
+struct Connections {
+    next: AtomicU64,
+    open: Mutex<HashMap<u64, (TcpStream, JoinHandle<()>)>>,
+}
+
+pub struct Server {
+    services: Arc<Services>,
+    port: u16,
+    bind: String,
+    shutdown: Arc<AtomicBool>,
+    accept: Option<JoinHandle<()>>,
+    connections: Arc<Connections>,
+    stopped: bool,
+}
+
+impl Server {
+    /// Open the input devices, bind the port and start serving.
+    pub fn start(config: Config) -> Result<Server, String> {
+        let log = config.log.clone();
+        let addr = format!("{}:{}", config.bind, config.port);
+        // Bind first: a busy port should not create devices or change audio.
+        let listener =
+            TcpListener::bind(&addr).map_err(|exc| format!("cannot listen on {addr}: {exc}"))?;
+        let port = listener
+            .local_addr()
+            .map(|a| a.port())
+            .unwrap_or(config.port);
+        listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+
+        let deck = Deck::open(config.dry_run, config.event_log.as_deref(), log.clone())?;
+        let streamer = Arc::new(ScreenStreamer::detect(log.clone()));
+        let router = Arc::new(AudioRouter::detect(log.clone()));
+        let audio = AudioStreamer::new(router.clone());
+        let resize_target = streamer.clone();
+        let display = DisplaySizer::detect(
+            log.clone(),
+            Box::new(move |w, h| resize_target.set_screen(w, h)),
+        );
+        let services = Arc::new(Services {
+            deck,
+            streamer,
+            audio,
+            router,
+            display,
+            log: log.clone(),
+            dry_run: config.dry_run,
+        });
+
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let connections = Arc::new(Connections {
+            next: AtomicU64::new(1),
+            open: Mutex::new(HashMap::new()),
+        });
+        let accept = {
+            let (services, shutdown, connections) =
+                (services.clone(), shutdown.clone(), connections.clone());
+            thread::Builder::new()
+                .name("keydeck-accept".into())
+                .spawn(move || accept_loop(listener, port, services, shutdown, connections))
+                .map_err(|e| e.to_string())?
+        };
+        let server = Server {
+            services,
+            port,
+            bind: config.bind,
+            shutdown,
+            accept: Some(accept),
+            connections,
+            stopped: false,
+        };
+        for line in server.banner() {
+            log(&line);
+        }
+        Ok(server)
+    }
+
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
+    pub fn pairing_url(&self) -> String {
+        net::preferred_pair_url(self.port)
+    }
+
+    pub fn status_json(&self) -> String {
+        status_json(&self.services, self.port)
+    }
+
+    fn banner(&self) -> Vec<String> {
+        let s = &self.services;
+        let rule = "=".repeat(62);
+        let mut lines = vec![rule.clone(), " KeyDeck is ready".to_string()];
+        if cfg!(target_os = "linux") {
+            lines.push(format!(
+                " Virtual keyboard : {} (udev)",
+                input::KEYBOARD_NAME
+            ));
+            lines.push(format!(" Virtual mouse    : {} (udev)", input::MOUSE_NAME));
+            lines.push(format!(
+                " Virtual gamepad  : {} (udev)",
+                input::GAMEPAD_NAME
+            ));
+        } else if cfg!(windows) {
+            lines.push(" Virtual input    : Windows SendInput".into());
+        } else {
+            lines.push(" Virtual input    : macOS Quartz events".into());
+        }
+        lines.push(format!(" Screen stream    : {}", s.streamer.describe()));
+        lines.push(format!(" Audio stream     : {}", s.audio.describe()));
+        lines.push(format!(" Phone-only audio : {}", s.router.describe()));
+        lines.push(format!(" Display resize   : {}", s.display.describe()));
+        if s.dry_run {
+            lines.push(" Mode             : dry-run (no uinput devices)".into());
+        }
+        lines.push(format!(
+            " Server           : http://{}:{}",
+            self.bind, self.port
+        ));
+        lines.push(format!(" Pairing URL      : {}", self.pairing_url()));
+        lines.push(format!(
+            " Pairing page     : http://127.0.0.1:{}/pair",
+            self.port
+        ));
+        let addresses = net::detect_ipv4_addresses();
+        if !addresses.is_empty() {
+            lines.push(" PC IP addresses (up):".into());
+            for (iface, address) in addresses {
+                lines.push(format!("   {iface:<12} http://{address}:{}", self.port));
+            }
+        }
+        lines.push(rule);
+        lines
+    }
+
+    /// Stop serving, close every connection, stop the streams, restore audio
+    /// routing and the display mode, and remove the virtual devices.
+    pub fn stop(&mut self) {
+        if self.stopped {
+            return;
+        }
+        self.stopped = true;
+        self.shutdown.store(true, Ordering::SeqCst);
+        if let Some(accept) = self.accept.take() {
+            let _ = accept.join();
+        }
+        let open: Vec<_> = self.connections.open.lock().unwrap().drain().collect();
+        for (_, (stream, _)) in &open {
+            let _ = stream.shutdown(Shutdown::Both);
+        }
+        for (_, (_, handle)) in open {
+            let _ = handle.join();
+        }
+        let s = &self.services;
+        s.streamer.close();
+        s.audio.close();
+        s.display.close();
+        s.router.close();
+        s.deck.close();
+        (s.log)("[deck] virtual devices removed. Bye.");
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+fn status_json(s: &Services, port: u16) -> String {
+    let gamepad = cfg!(target_os = "linux").then_some(input::GAMEPAD_NAME);
+    format!(
+        "{{\"app\": \"keydeck\", \"port\": {port}, \"pairing_url\": {}, \"gamepad\": {}, \
+         \"screen_stream\": {}, \"audio_stream\": {}, \"display\": {}}}",
+        py_json_str(&net::preferred_pair_url(port)),
+        py_json_opt(gamepad),
+        py_json_str(&s.streamer.describe()),
+        py_json_str(&s.audio.describe()),
+        py_json_str(&s.display.describe()),
+    )
+}
+
+fn accept_loop(
+    listener: TcpListener,
+    port: u16,
+    services: Arc<Services>,
+    shutdown: Arc<AtomicBool>,
+    connections: Arc<Connections>,
+) {
+    while !shutdown.load(Ordering::SeqCst) {
+        match listener.accept() {
+            Ok((stream, peer)) => {
+                let _ = stream.set_nonblocking(false);
+                let _ = stream.set_nodelay(true);
+                let Ok(registry_copy) = stream.try_clone() else {
+                    continue;
+                };
+                let id = connections.next.fetch_add(1, Ordering::Relaxed);
+                let (services, conns, stop) =
+                    (services.clone(), connections.clone(), shutdown.clone());
+                let mut open = connections.open.lock().unwrap();
+                let handle = thread::Builder::new()
+                    .name("keydeck-conn".into())
+                    .spawn(move || {
+                        let _ = handle_connection(stream, peer, port, &services, &stop);
+                        conns.open.lock().unwrap().remove(&id);
+                    });
+                if let Ok(handle) = handle {
+                    open.insert(id, (registry_copy, handle));
+                }
+                // Reap finished threads' entries is done by each thread itself.
+            }
+            Err(exc) if exc.kind() == io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(50))
+            }
+            Err(_) => thread::sleep(Duration::from_millis(50)),
+        }
+    }
+}
+
+struct Request {
+    method: String,
+    path: String,
+    version: String,
+    headers: Vec<(String, String)>,
+}
+
+impl Request {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    }
+
+    fn keep_alive(&self) -> bool {
+        let connection = self.header("Connection").unwrap_or("").to_ascii_lowercase();
+        if self.version == "HTTP/1.1" {
+            !connection.contains("close")
+        } else {
+            connection.contains("keep-alive")
+        }
+    }
+}
+
+/// Read one request head; `None` on EOF or garbage.
+fn read_request(reader: &mut impl BufRead) -> Option<Request> {
+    let mut line = String::new();
+    let mut total = 0usize;
+    loop {
+        line.clear();
+        let n = reader.by_ref().take(8192).read_line(&mut line).ok()?;
+        if n == 0 {
+            return None;
+        }
+        if !line.trim().is_empty() {
+            break;
+        }
+    }
+    let mut parts = line.split_whitespace();
+    let method = parts.next()?.to_string();
+    let path = parts.next()?.to_string();
+    let version = parts.next().unwrap_or("HTTP/1.0").to_string();
+    let mut headers = Vec::new();
+    loop {
+        let mut header = String::new();
+        let n = reader.by_ref().take(8192).read_line(&mut header).ok()?;
+        total += n;
+        if n == 0 || total > 65536 {
+            return None;
+        }
+        let header = header.trim_end_matches(['\r', '\n']);
+        if header.is_empty() {
+            break;
+        }
+        if let Some((k, v)) = header.split_once(':') {
+            headers.push((k.trim().to_string(), v.trim().to_string()));
+        }
+    }
+    Some(Request {
+        method,
+        path,
+        version,
+        headers,
+    })
+}
+
+fn send_bytes(
+    out: &mut impl Write,
+    status: u16,
+    content_type: &str,
+    body: &[u8],
+    keep_alive: bool,
+) -> io::Result<()> {
+    let reason = match status {
+        200 => "OK",
+        204 => "No Content",
+        400 => "Bad Request",
+        404 => "Not Found",
+        501 => "Not Implemented",
+        503 => "Service Unavailable",
+        _ => "",
+    };
+    let head = format!(
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\
+         Cache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\n{}\r\n",
+        body.len(),
+        if keep_alive {
+            ""
+        } else {
+            "Connection: close\r\n"
+        },
+    );
+    out.write_all(head.as_bytes())?;
+    out.write_all(body)?;
+    out.flush()
+}
+
+/// Blocking reads that give up once the server stops. Closing a cloned
+/// socket does not wake a blocked read on every OS (Windows), so reads wake
+/// up every 200 ms to check the flag.
+struct StopRead {
+    stream: TcpStream,
+    stop: Arc<AtomicBool>,
+}
+
+impl Read for StopRead {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        loop {
+            match self.stream.read(buf) {
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                    ) =>
+                {
+                    if self.stop.load(Ordering::SeqCst) {
+                        return Err(io::Error::new(
+                            io::ErrorKind::ConnectionAborted,
+                            "server stopped",
+                        ));
+                    }
+                }
+                other => return other,
+            }
+        }
+    }
+}
+
+fn handle_connection(
+    stream: TcpStream,
+    peer: SocketAddr,
+    port: u16,
+    services: &Arc<Services>,
+    stop: &Arc<AtomicBool>,
+) -> io::Result<()> {
+    let read_half = stream.try_clone()?;
+    read_half.set_read_timeout(Some(Duration::from_millis(200)))?;
+    let mut reader = BufReader::new(StopRead {
+        stream: read_half,
+        stop: stop.clone(),
+    });
+    let mut writer = stream;
+    loop {
+        let Some(request) = read_request(&mut reader) else {
+            return Ok(());
+        };
+        let keep_alive = request.keep_alive();
+        if request.method != "GET" {
+            send_bytes(
+                &mut writer,
+                501,
+                "text/plain; charset=utf-8",
+                b"unsupported method",
+                false,
+            )?;
+            return Ok(());
+        }
+        let path = request.path.split('?').next().unwrap_or("");
+        match path {
+            "/" | "/index.html" | "/pair" => send_bytes(
+                &mut writer,
+                200,
+                "text/html; charset=utf-8",
+                pair_page(port).as_bytes(),
+                keep_alive,
+            )?,
+            "/status" => send_bytes(
+                &mut writer,
+                200,
+                "application/json; charset=utf-8",
+                status_json(services, port).as_bytes(),
+                keep_alive,
+            )?,
+            "/qr.png" => match qr::png(&net::preferred_pair_url(port)) {
+                Some(png) => send_bytes(&mut writer, 200, "image/png", &png, keep_alive)?,
+                None => send_bytes(
+                    &mut writer,
+                    503,
+                    "text/plain; charset=utf-8",
+                    b"QR code unavailable.",
+                    keep_alive,
+                )?,
+            },
+            "/favicon.ico" => send_bytes(&mut writer, 204, "image/x-icon", b"", keep_alive)?,
+            "/ws" => return websocket(&request, reader, writer, peer, services),
+            _ => send_bytes(
+                &mut writer,
+                404,
+                "text/plain; charset=utf-8",
+                b"not found",
+                keep_alive,
+            )?,
+        }
+        if !keep_alive {
+            return Ok(());
+        }
+    }
+}
+
+fn pair_page(port: u16) -> String {
+    let url = net::preferred_pair_url(port);
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    format!(
+        r##"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="refresh" content="5">
+<title>KeyDeck Pairing</title>
+<style>
+  body {{ margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
+          background:radial-gradient(circle at 30% 20%, #2d2d2d 0%, #1b1b1b 60%);
+          color:#f2f2f2; font-family:"Segoe UI", system-ui, sans-serif; }}
+  .box {{ text-align:center; padding:30px 34px; border:1px solid #3a3a3a;
+          border-radius:22px; background:#2d2d2dee; box-shadow:0 18px 40px #0007; }}
+  h1 {{ margin:0 0 4px; font-size:22px; letter-spacing:.14em; text-transform:uppercase; color:#fed001; }}
+  p {{ margin:6px 0 16px; color:#b5b5b5; font-size:14px; }}
+  img {{ width:min(340px, 70vw); height:auto; image-rendering:pixelated;
+         background:#fff; padding:10px; border-radius:14px; }}
+  code {{ display:inline-block; margin-top:14px; padding:8px 14px; border-radius:10px;
+          background:#1b1b1b; color:#fed001; font-size:16px; }}
+</style>
+</head>
+<body>
+  <div class="box">
+    <h1>KeyDeck</h1>
+    <p>Scan with the KeyDeck Android app, or open the URL in a browser.</p>
+    <img src="/qr.png?ts={stamp}" alt="Pairing QR code">
+    <br><code>{url}</code>
+  </div>
+</body>
+</html>"##
+    )
+}
+
+fn websocket(
+    request: &Request,
+    mut reader: BufReader<StopRead>,
+    mut writer: TcpStream,
+    peer: SocketAddr,
+    services: &Arc<Services>,
+) -> io::Result<()> {
+    let key = request.header("Sec-WebSocket-Key").unwrap_or("");
+    let upgrade = request.header("Upgrade").unwrap_or("").to_ascii_lowercase();
+    if key.is_empty() || upgrade != "websocket" {
+        return send_bytes(
+            &mut writer,
+            400,
+            "text/plain; charset=utf-8",
+            b"bad websocket request",
+            false,
+        );
+    }
+    let response = format!(
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+         Sec-WebSocket-Accept: {}\r\n\r\n",
+        ws::accept_key(key)
+    );
+    writer.write_all(response.as_bytes())?;
+    // A phone that stops reading must not stall the stream threads forever.
+    let _ = writer.set_write_timeout(Some(Duration::from_secs(10)));
+
+    let peer = peer.ip().to_string();
+    (services.log)(&format!("[ws] client connected from {peer}"));
+    services.deck.release_all();
+
+    let out = Arc::new(Mutex::new(writer));
+    let send_out = out.clone();
+    let send: hub::SendFn = Arc::new(move |text: &str| {
+        let mut stream = send_out.lock().unwrap_or_else(|p| p.into_inner());
+        ws::send_frame(&mut *stream, ws::OP_TEXT, text.as_bytes())
+    });
+    let mut client = session::Client::new(services.clone(), send);
+    while let Some((opcode, payload)) = ws::recv_frame(&mut reader) {
+        match opcode {
+            ws::OP_CLOSE => {
+                let mut stream = out.lock().unwrap_or_else(|p| p.into_inner());
+                let _ = ws::send_frame(&mut *stream, ws::OP_CLOSE, b"");
+                break;
+            }
+            ws::OP_PING => {
+                let mut stream = out.lock().unwrap_or_else(|p| p.into_inner());
+                if ws::send_frame(&mut *stream, ws::OP_PONG, &payload).is_err() {
+                    break;
+                }
+            }
+            ws::OP_TEXT => {
+                if let Ok(text) = std::str::from_utf8(&payload) {
+                    client.handle(text);
+                }
+            }
+            _ => {}
+        }
+    }
+    drop(client);
+    services.deck.release_all();
+    (services.log)(&format!("[ws] client disconnected ({peer})"));
+    Ok(())
+}

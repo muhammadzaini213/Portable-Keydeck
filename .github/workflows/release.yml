@@ -105,7 +105,7 @@ jobs:
           - name: windows
             os: windows-latest
             bundle_dir: tauri/src-tauri/target/release/bundle
-          # Two macOS builds: PyInstaller makes the server for the runner's own CPU.
+          # Two macOS builds, one per CPU (each runner builds for its own).
           - name: macos-arm64
             os: macos-latest
             bundle_dir: tauri/src-tauri/target/release/bundle
@@ -126,39 +126,37 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
-      # The server ships inside the app as a standalone binary, so users need
-      # no Python. Tauri wants external binaries named <name>-<target triple>.
-      - name: Install Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-
       - name: Stamp version
         shell: bash
         run: bash scripts/ci-set-version.sh "${{ needs.version.outputs.version }}" "${{ needs.version.outputs.code }}"
-
-      - name: Build bundled server (PyInstaller)
-        shell: bash
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install pyinstaller pillow
-          python -m PyInstaller --onefile --name keydeck-server \
-            --distpath build/server --workpath build/pyinstaller --specpath build server.py
-          triple=$(rustc -vV | sed -n 's/^host: //p')
-          ext=""; [ "$RUNNER_OS" = "Windows" ] && ext=".exe"
-          mkdir -p tauri/src-tauri/binaries
-          cp "build/server/keydeck-server$ext" "tauri/src-tauri/binaries/keydeck-server-$triple$ext"
-          ls -la tauri/src-tauri/binaries
-
-      - name: Smoke-test bundled server
-        shell: bash
-        run: python scripts/ci-smoke-server.py "$(ls tauri/src-tauri/binaries/keydeck-server-*)"
 
       - name: Cache Rust build
         uses: swatinem/rust-cache@v2
         with:
           workspaces: tauri/src-tauri -> target
           key: ${{ matrix.name }}
+
+      # The server runs inside the receiver (no Python, no sidecar). Its tests
+      # replay tests/protocol/messages.jsonl and compare the input events with
+      # the ones the original Python server produced, then check that stop()
+      # closes every connection and frees the port.
+      - name: Test server
+        working-directory: tauri/src-tauri
+        shell: bash
+        run: cargo test -p keydeck-server
+
+      # Linux: run the same replay live against the last Python server.py
+      # (from git history) and the Rust headless server, comparing /status
+      # and the input events. Python is only used by this test.
+      - name: Parity test against the Python server
+        if: matrix.name == 'linux'
+        shell: bash
+        run: |
+          git fetch --depth=1 origin 8f22e0b09f1834416a256f7f5420114ff56f46cd
+          git show 8f22e0b09f1834416a256f7f5420114ff56f46cd:server.py > "$RUNNER_TEMP/server.py"
+          (cd tauri/src-tauri && cargo build -p keydeck-server)
+          python3 tests/protocol/parity.py --python-server "$RUNNER_TEMP/server.py" \
+            --rust-server tauri/src-tauri/target/debug/keydeck-server
 
       - name: Install Node (for the Tauri CLI)
         uses: actions/setup-node@v7
@@ -168,7 +166,7 @@ jobs:
       - name: Build app
         working-directory: tauri/src-tauri
         shell: bash
-        run: npx --yes @tauri-apps/cli@^2 build --config tauri.bundle.conf.json
+        run: npx --yes @tauri-apps/cli@^2 build
 
       - name: Collect bundles
         shell: bash

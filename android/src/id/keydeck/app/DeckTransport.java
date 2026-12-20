@@ -2,7 +2,7 @@ package id.keydeck.app;
 
 /**
  * Common transport API for KeyDeck clients.
- * Wi-Fi (WebSocket) and Bluetooth (RFCOMM) both send the same JSON messages.
+ * Implemented by the Wi-Fi WebSocket client (DeckSocketClient).
  */
 interface DeckTransport {
 

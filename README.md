@@ -8,9 +8,8 @@
 
 [![KeyDeck](https://img.shields.io/badge/KeyDeck-fed001?style=for-the-badge&logo=keyboard&logoColor=1a1a00)](#)
 [![Android](https://img.shields.io/badge/Android-2d2d2d?style=for-the-badge&logo=android&logoColor=fed001)](#)
-[![Python](https://img.shields.io/badge/Python-2d2d2d?style=for-the-badge&logo=python&logoColor=fed001)](#)
+[![Rust](https://img.shields.io/badge/Rust-2d2d2d?style=for-the-badge&logo=rust&logoColor=fed001)](#)
 [![Tauri](https://img.shields.io/badge/Tauri-2d2d2d?style=for-the-badge&logo=tauri&logoColor=fed001)](#)
-[![Bluetooth](https://img.shields.io/badge/Bluetooth-2d2d2d?style=for-the-badge&logo=bluetooth&logoColor=fed001)](#)
 [![License](https://img.shields.io/badge/License-MIT-fed001?style=for-the-badge&logo=opensourceinitiative&logoColor=1a1a00)](LICENSE)
 
 ## Preview
@@ -25,7 +24,7 @@
 
 ## Features
 
-**Keyboard and touchpad:** JSON text messages over Wi-Fi WebSocket or Bluetooth RFCOMM become real input on the PC — KeyDeck Keyboard, KeyDeck Mouse, and absolute KeyDeck Touch on Linux, `SendInput` on Windows, Quartz on macOS.
+**Keyboard and touchpad:** JSON text messages over a Wi-Fi WebSocket become real input on the PC — KeyDeck Keyboard, KeyDeck Mouse, and absolute KeyDeck Touch on Linux, `SendInput` on Windows, Quartz on macOS.
 
 **Screen stream and audio:** the PC sends JPEG frames and PCM audio to the phone — tap or drag the stream as an absolute pointer, or route all laptop audio to the phone only (PipeWire/PulseAudio).
 
@@ -33,7 +32,9 @@
 
 **Switch mid-session:** the GAMEPAD button in the header and the KEYDECK button on the gamepad layer swap modes without disconnecting — no reconnect, no lost session.
 
-**Desktop receiver:** one installer per platform with the server built in — no Python, no terminal. The window starts the server and shows the pairing QR code, URL, Bluetooth name, and log.
+**Tap feedback and languages:** optional click sound and vibration on key, button and gamepad presses (phone settings, the **⋮** button; sound off and vibration on by default). Both apps speak English and Indonesian: the phone follows its system language, the receiver window follows the PC language and has an EN/ID switch.
+
+**Desktop receiver:** one installer per platform with the server built in (Rust, in the same process) — no Python, no terminal. The window starts the server and shows the pairing QR code, URL, stream status, and log.
 
 ## Download
 
@@ -56,16 +57,14 @@ Get the latest build from [**GitHub Releases**](https://github.com/muhammadzaini
 2. Open **KeyDeck** on the PC and press **Start receiver**; the window shows a QR code.
 3. Open KeyDeck on the phone and scan the QR code (or type the URL shown under it).
 
-The phone and the PC must be on the same Wi-Fi network, or paired over Bluetooth (Linux).
+The phone and the PC must be on the same Wi-Fi network (USB tethering works too).
 
 **Per-platform setup (once):**
 
 - **Linux:** the receiver needs write access to `/dev/uinput`: `sudo usermod -aG input "$USER"`, then log out and back in (or install a udev rule).
 - **Windows:** allow KeyDeck through the firewall when Windows asks (port 8090).
 - **macOS:** allow **Accessibility** (input) and **Screen Recording** (screen stream) for KeyDeck in System Settings → Privacy & Security.
-- **Optional:** install `ffmpeg` for a faster screen stream and for audio; PipeWire or PulseAudio tools for audio; `xrandr` + `cvt` for display fit (Linux).
-
-**Bluetooth pairing (Linux, once):** start the receiver, pair the phone with the PC name it shows, then tap **Bluetooth · connect to paired PC** in the app and pick the PC. The receiver keeps the PC discoverable and auto-accepts the pairing request while it runs.
+- **Optional:** install `ffmpeg` for a faster screen stream and for audio (without it the receiver captures the screen natively); PipeWire or PulseAudio tools for audio; `xrandr` + `cvt` for display fit (Linux).
 
 **RetroArch gamepad (optional):** copy `KeyDeck-Gamepad-RetroArch.cfg` from the release into `~/.config/retroarch/autoconfig/udev/` (or run `bash scripts/keydeck-autoconfig.sh` from a checkout).
 
@@ -88,16 +87,15 @@ The phone and the PC must be on the same Wi-Fi network, or paired over Bluetooth
 | --- | --- | --- | --- |
 | Keyboard + mouse input | uinput (`/dev/uinput`) | `SendInput` | Quartz (needs Accessibility) |
 | Gamepad (`KeyDeck Gamepad`) | uinput | no | no |
-| Screen stream | ffmpeg x11grab / Pillow | ffmpeg gdigrab / Pillow | Pillow ImageGrab (needs Screen Recording) |
+| Screen stream | ffmpeg x11grab / native X11 | ffmpeg gdigrab / native GDI | ffmpeg avfoundation / native CoreGraphics (needs Screen Recording) |
 | Wi-Fi WebSocket input | yes | yes | yes |
-| Bluetooth RFCOMM | yes (BlueZ) | no (use Wi-Fi) | no (use Wi-Fi) |
 | Audio stream + phone-only audio | PipeWire/PulseAudio | no | no |
 | Display fit in fullscreen | xrandr | no | no |
 | Tauri receiver window | yes | yes | yes |
 
 ## Protocol
 
-WebSocket text frames on `/ws`, or JSON lines over Bluetooth RFCOMM channel 1.
+WebSocket text frames on `/ws`, one JSON message per frame.
 
 | Type | Content | Fields |
 | --- | --- | --- |
@@ -128,7 +126,7 @@ Server to phone messages:
 {"t":"a","r":16000,"d":"<base64 pcm16le mono>"}
 ```
 
-> Screen frames use 800 px / 8 fps over Wi-Fi and 360 px / 2 fps over Bluetooth; audio uses 16 kHz Wi-Fi and 8 kHz Bluetooth, 80 ms chunks. Both run only while a client asked for them.
+> Screen frames are 800 px wide at 8 fps; audio is 16 kHz mono PCM16 in 80 ms chunks. Both run only while a client asked for them.
 > Gamepad mask bits: 0 Triangle, 1 Circle, 2 Cross, 3 Square, 4 L, 5 R, 6 Select, 7 Start, 8 Up, 9 Down, 10 Left, 11 Right, 12 Fast-forward (hold).
 
 ## Build from source
@@ -139,19 +137,20 @@ Only needed to develop KeyDeck; users should take the files from Releases.
 # 1. Clone the repository
 git clone https://github.com/muhammadzaini213/Portable-Keydeck.git && cd Portable-Keydeck
 
-# 2. Run the server straight from source (Python 3.8+, standard library only)
-python3 server.py                      # default port 8090
-python3 server.py --dry-run --no-bluetooth   # protocol test, no input devices
-
-# 3. Build the Android APK (no Gradle; JDK + Android SDK build-tools/platform 34)
+# 2. Build the Android APK (no Gradle; JDK + Android SDK build-tools/platform 34)
 cd android && ./build.sh && cd ..
 
-# 4. Run the desktop receiver in dev mode (Rust + WebKitGTK on Linux);
-#    without a bundled server it runs server.py with the system Python
+# 3. Run the desktop receiver in dev mode (Rust + WebKitGTK on Linux)
 cd tauri/src-tauri && cargo run
+
+# 4. Server tests, and a headless server for protocol testing
+cargo test -p keydeck-server
+cargo run -p keydeck-server -- --dry-run      # no input devices
 ```
 
-Server options: `--port`, `--bind`, `--no-qr`, `--dry-run`, `--no-bluetooth`, `--bt-channel`. Status JSON is at `http://127.0.0.1:8090/status`, the pairing page at `/pair`.
+The server is a Rust library (`tauri/src-tauri/server`) that the receiver runs in-process. The headless `keydeck-server` binary is for development and tests only and takes `--port`, `--bind`, `--no-qr`, `--dry-run`, `--event-log FILE` and `--exit-on-stdin-close`. Status JSON is at `http://127.0.0.1:8090/status`, the pairing page at `/pair`.
+
+`tests/protocol/` replays a message sequence against the server and compares the input events with the ones the original Python server produced (`expected-events.txt`); `parity.py` re-runs that comparison live against the old `server.py` from git history.
 
 ## Releases
 
@@ -163,7 +162,7 @@ Server options: `--port`, `--bind`, `--no-qr`, `--dry-run`, `--no-bluetooth`, `-
 
 Every build stamps its version into `tauri.conf.json`, `Cargo.toml`, `Cargo.lock` and the Android manifest. The base version is `version` in `tauri.conf.json` (bump it there for a new minor or major line); the Android `versionCode` is the CI run number, so every APK installs as an update of the previous one.
 
-The server is bundled with PyInstaller for each platform and shipped inside the receiver as a Tauri external binary.
+The server is part of the receiver binary; CI runs its tests (and the parity check against the old Python server on Linux) before building.
 
 ```bash
 git tag v1.0.0 && git push origin v1.0.0
@@ -175,17 +174,18 @@ git tag v1.0.0 && git push origin v1.0.0
 
 ```text
 Portable-Keydeck/
-├── server.py                  # Python server: input devices, WebSocket, BT, stream, audio
 ├── android/                   # Native Android app (Java, no Gradle, API 21+)
 │   ├── src/id/keydeck/app/    # MainActivity, GamepadView, ScreenStreamView, TouchpadView, transports
 │   ├── res/                   # Icon, strings, gold/dark theme
 │   ├── build.sh               # Build APK with Android build-tools directly
 │   └── AndroidManifest.xml
 ├── tauri/                     # Tauri 2 desktop receiver (Rust, no npm)
-│   ├── src-tauri/             # Rust source, icons, tauri.conf.json, tauri.bundle.conf.json
+│   ├── src-tauri/             # Receiver app: Rust source, icons, tauri.conf.json
+│   │   └── server/            # KeyDeck server: WebSocket, input backends, stream, audio, display fit
 │   └── ui/index.html          # Receiver window UI (gold/dark)
 ├── retroarch/udev/            # RetroArch udev autoconfig for KeyDeck Gamepad
 ├── scripts/                   # CI version stamping, RetroArch profile installer
+├── tests/protocol/            # Protocol replay messages, expected events, parity script
 ├── docs/                      # README preview images
 ├── .github/workflows/         # Build and release pipeline
 ├── CONTRIBUTING.md, CODE_OF_CONDUCT.md, SECURITY.md
@@ -195,7 +195,7 @@ Portable-Keydeck/
 
 ## Notes
 
-> KeyDeck works over Wi-Fi (WebSocket on port 8090) and Bluetooth (RFCOMM channel 1, newline-delimited JSON).
+> KeyDeck works over Wi-Fi (WebSocket on port 8090).
 > The Android app targets API 21+ and uses native widgets, Canvas views, and bundled ZXing core only.
 > The gamepad device name is `KeyDeck Gamepad` (vendor 7531, product 18244); keep it in sync with `retroarch/udev/KeyDeck Gamepad.cfg`.
 

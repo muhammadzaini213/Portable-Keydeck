@@ -198,7 +198,7 @@ public class QrScannerView extends FrameLayout implements SurfaceHolder.Callback
             Log.e(TAG, "Unable to open camera", exc);
             releaseCamera();
             if (listener != null) {
-                listener.onCameraError("Camera unavailable: " + exc.getMessage());
+                listener.onCameraError(getContext().getString(R.string.camera_unavailable, exc.getMessage()));
             }
         }
     }

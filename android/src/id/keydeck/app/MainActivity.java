@@ -2,10 +2,6 @@ package id.keydeck.app;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.bluetooth.BluetoothAdapter;
-import android.bluetooth.BluetoothDevice;
-import android.bluetooth.BluetoothManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -19,6 +15,9 @@ import android.graphics.drawable.GradientDrawable;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioTrack;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.app.AlertDialog;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -52,7 +51,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -65,8 +63,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Screen 2: portrait deck with status header, mouse buttons, the streamed PC
  *           screen (ScreenStreamView, touch = absolute pointer input, with a
  *           fullscreen toggle) and a native keyboard built from Android Button
- *           widgets. Input goes to keydeck/server.py as JSON text frames over
- *           WebSocket or Bluetooth.
+ *           widgets. Input goes to the KeyDeck receiver as JSON text frames over
+ *           WebSocket.
  *
  * Minimum supported version: Android 5.0 Lollipop (API 21).
  */
@@ -76,24 +74,19 @@ public class MainActivity extends Activity
         DeckBridge.Callback {
 
     private static final int REQUEST_CAMERA = 1001;
-    private static final int REQUEST_BT = 1002;
     private static final int DEFAULT_PORT = 8090;
-    private static final int BT_CHANNEL = 1;
     private static final long RECONNECT_DELAY_MS = 1500;
 
     private static final String PREFS = "keydeck";
     private static final String PREF_SERVER = "server";
     private static final String PREF_SENS = "sens";
-    private static final String PREF_TRANSPORT = "transport";
-    private static final String PREF_BT_MAC = "bt_mac";
-    private static final String PREF_BT_NAME = "bt_name";
     private static final String PREF_VIEW_MODE = "view_mode";
     private static final String PREF_AUDIO = "audio";
     private static final String PREF_AUDIO_ONLY = "audio_only";
     private static final String PREF_MODE = "mode";
 
-    private static final String SCAN_HINT = "Scan the QR code, or use Bluetooth below";
-    private static final String CAMERA_DENIED_HINT = "Camera permission denied - enter URL or use Bluetooth";
+    private static final String PREF_SOUND = "feedback_sound";
+    private static final String PREF_VIBRATE = "feedback_vibrate";
 
     private static final int COLOR_BG = 0xFF1B1B1B;
     private static final int COLOR_PANEL = 0xFF2D2D2D;
@@ -127,12 +120,18 @@ public class MainActivity extends Activity
     private TextView scannerStatus;
     private EditText urlInput;
     private Button connectButton;
-    private Button btButton;
 
     private View statusDot;
     private TextView connectionStatus;
     private TextView sensValue;
     private Button btnL;
+    private Button settingsButton;
+    private Button scannerSettingsButton;
+    private boolean feedbackSound = false;
+    private boolean feedbackVibrate = true;
+    private int lastGamepadMask = 0;
+    private AudioManager audioManager;
+    private Vibrator vibrator;
     private Button btnR;
     private Button btnDrag;
     private Button pairButton;
@@ -180,10 +179,8 @@ public class MainActivity extends Activity
     private boolean cameraRequested = false;
     private boolean autoTried = false;
     private boolean skipNextResumeConnect = false;
-    private String transportMode = "wlan";
     private String lastHost = null;
     private int lastPort = DEFAULT_PORT;
-    private String lastBtMac = null;
 
     private float sensitivity = 1.6f;
     private boolean dragOn = false;
@@ -197,9 +194,7 @@ public class MainActivity extends Activity
 
     private final Runnable reconnectRunnable = () -> {
         if (!deckVisible) return;
-        if ("bt".equals(transportMode)) {
-            if (lastBtMac != null) connectBluetooth(lastBtMac);
-        } else if (lastHost != null) {
+        if (lastHost != null) {
             connectSocket(lastHost, lastPort);
         }
     };
@@ -252,6 +247,10 @@ public class MainActivity extends Activity
         audioOn = "on".equals(prefs.getString(PREF_AUDIO, "off"));
         audioPhoneOnly = prefs.getBoolean(PREF_AUDIO_ONLY, false);
         gamepadMode = "gamepad".equals(prefs.getString(PREF_MODE, "deck"));
+        feedbackSound = prefs.getBoolean(PREF_SOUND, false);
+        feedbackVibrate = prefs.getBoolean(PREF_VIBRATE, true);
+        audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
 
         mods.put("ctrl", false);
         mods.put("alt", false);
@@ -348,8 +347,17 @@ public class MainActivity extends Activity
         titleLp.topMargin = dp(14);
         scannerLayer.addView(title, titleLp);
 
+        scannerSettingsButton = makeButton(getString(R.string.btn_settings), COLOR_TEXT,
+                COLOR_PANEL_2, COLOR_BORDER);
+        FrameLayout.LayoutParams gearLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.END);
+        gearLp.topMargin = dp(16);
+        gearLp.rightMargin = dp(14);
+        scannerLayer.addView(scannerSettingsButton, gearLp);
+
         scannerStatus = new TextView(this);
-        scannerStatus.setText(SCAN_HINT);
+        scannerStatus.setText(getString(R.string.scan_hint));
         scannerStatus.setTextColor(COLOR_TEXT);
         scannerStatus.setTextSize(13);
         scannerStatus.setGravity(Gravity.CENTER);
@@ -372,7 +380,7 @@ public class MainActivity extends Activity
 
         urlInput = new EditText(this);
         urlInput.setSingleLine(true);
-        urlInput.setHint("or enter URL: http://192.168.x.x:8090");
+        urlInput.setHint(getString(R.string.url_hint));
         urlInput.setHintTextColor(0x669A9A9A);
         urlInput.setTextColor(COLOR_TEXT);
         urlInput.setTextSize(14);
@@ -384,18 +392,11 @@ public class MainActivity extends Activity
         urlRow.addView(urlInput, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        connectButton = makeButton("Connect", COLOR_INK, COLOR_ACCENT, COLOR_ACCENT);
+        connectButton = makeButton(getString(R.string.connect), COLOR_INK, COLOR_ACCENT, COLOR_ACCENT);
         urlRow.addView(connectButton, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         bottomPanel.addView(urlRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        btButton = makeButton("Bluetooth · connect to paired PC", COLOR_TEXT,
-                COLOR_PANEL_2, COLOR_BORDER);
-        LinearLayout.LayoutParams btLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        btLp.topMargin = dp(6);
-        bottomPanel.addView(btButton, btLp);
 
         FrameLayout.LayoutParams panelLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -430,7 +431,7 @@ public class MainActivity extends Activity
         header.addView(statusDot, new LinearLayout.LayoutParams(dp(9), dp(9)));
 
         connectionStatus = new TextView(this);
-        connectionStatus.setText("connecting…");
+        connectionStatus.setText(getString(R.string.status_connecting));
         connectionStatus.setTextColor(COLOR_MUTED);
         connectionStatus.setTextSize(12);
         connectionStatus.setPadding(dp(8), 0, dp(8), 0);
@@ -452,10 +453,13 @@ public class MainActivity extends Activity
         Button sensUp = makeButton("+", COLOR_TEXT, COLOR_PANEL, COLOR_BORDER);
         addCompact(header, sensUp);
 
-        modeButton = makeButton("GAMEPAD", COLOR_INK, COLOR_ACCENT, COLOR_ACCENT);
+        modeButton = makeButton(getString(R.string.btn_gamepad), COLOR_INK, COLOR_ACCENT, COLOR_ACCENT);
         addCompact(header, modeButton);
 
-        pairButton = makeButton("PAIR", COLOR_TEXT, COLOR_PANEL_2, COLOR_BORDER);
+        settingsButton = makeButton(getString(R.string.btn_settings), COLOR_TEXT, COLOR_PANEL_2, COLOR_BORDER);
+        addCompact(header, settingsButton);
+
+        pairButton = makeButton(getString(R.string.btn_pair), COLOR_TEXT, COLOR_PANEL_2, COLOR_BORDER);
         addCompact(header, pairButton);
 
         deckLayer.addView(header, new LinearLayout.LayoutParams(
@@ -468,9 +472,9 @@ public class MainActivity extends Activity
         mouseBar.setGravity(Gravity.CENTER_VERTICAL);
         mouseBar.setPadding(0, 0, 0, dp(6));
 
-        btnL = makeMouseButton("L CLICK");
-        btnR = makeMouseButton("R CLICK");
-        btnDrag = makeMouseButton("DRAG");
+        btnL = makeMouseButton(getString(R.string.btn_left_click));
+        btnR = makeMouseButton(getString(R.string.btn_right_click));
+        btnDrag = makeMouseButton(getString(R.string.btn_drag));
         mouseBar.addView(btnL, mouseButtonLp());
         mouseBar.addView(btnR, mouseButtonLp());
         mouseBar.addView(btnDrag, mouseButtonLp());
@@ -483,9 +487,9 @@ public class MainActivity extends Activity
         audioBar.setGravity(Gravity.CENTER_VERTICAL);
         audioBar.setPadding(0, 0, 0, dp(6));
 
-        audioButton = makeMouseButton("AUDIO OFF");
+        audioButton = makeMouseButton(getString(R.string.btn_audio_off));
         audioButton.setTextSize(11);
-        audioOutButton = makeMouseButton("OUT: LAPTOP+PHONE");
+        audioOutButton = makeMouseButton(getString(R.string.btn_out_both));
         audioOutButton.setTextSize(11);
         audioBar.addView(audioButton, mouseButtonLp());
         audioBar.addView(audioOutButton, mouseButtonLp());
@@ -517,7 +521,7 @@ public class MainActivity extends Activity
         fullLp.rightMargin = dp(10);
         streamBox.addView(streamFullButton, fullLp);
 
-        viewToggleButton = makeButton("TOUCHPAD", COLOR_TEXT, COLOR_PANEL_2, COLOR_BORDER);
+        viewToggleButton = makeButton(getString(R.string.btn_touchpad), COLOR_TEXT, COLOR_PANEL_2, COLOR_BORDER);
         viewToggleButton.setTextSize(11);
         viewToggleButton.setPadding(dp(10), dp(4), dp(10), dp(4));
         FrameLayout.LayoutParams toggleLp = new FrameLayout.LayoutParams(
@@ -563,12 +567,12 @@ public class MainActivity extends Activity
         bar.setPadding(dp(6), dp(4), dp(6), dp(4));
         bar.setBackground(roundedBox(0xCC2D2D2D, 12, 0x66FED001));
 
-        gpSwitchButton = makeButton("KEYDECK", COLOR_INK, COLOR_ACCENT, COLOR_ACCENT);
+        gpSwitchButton = makeButton(getString(R.string.btn_keydeck), COLOR_INK, COLOR_ACCENT, COLOR_ACCENT);
         bar.addView(gpSwitchButton, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         gpStatus = new TextView(this);
-        gpStatus.setText("connecting…");
+        gpStatus.setText(getString(R.string.status_connecting));
         gpStatus.setTextColor(COLOR_MUTED);
         gpStatus.setTextSize(12);
         gpStatus.setSingleLine(true);
@@ -576,16 +580,16 @@ public class MainActivity extends Activity
         bar.addView(gpStatus, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        gpLayoutButton = makeButton("LAYOUT", COLOR_TEXT, COLOR_PANEL_2, COLOR_BORDER);
+        gpLayoutButton = makeButton(getString(R.string.btn_layout), COLOR_TEXT, COLOR_PANEL_2, COLOR_BORDER);
         bar.addView(gpLayoutButton, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        gpResetButton = makeButton("RESET", COLOR_BAD, COLOR_PANEL_2, COLOR_BORDER);
+        gpResetButton = makeButton(getString(R.string.btn_reset), COLOR_BAD, COLOR_PANEL_2, COLOR_BORDER);
         gpResetButton.setVisibility(View.GONE);
         bar.addView(gpResetButton, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        gpDoneButton = makeButton("DONE", COLOR_OK, COLOR_PANEL_2, COLOR_BORDER);
+        gpDoneButton = makeButton(getString(R.string.btn_done), COLOR_OK, COLOR_PANEL_2, COLOR_BORDER);
         gpDoneButton.setVisibility(View.GONE);
         bar.addView(gpDoneButton, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -901,6 +905,7 @@ public class MainActivity extends Activity
     }
 
     private void toggleMod(String name, Button btn) {
+        tapFeedback(btn);
         boolean now = !Boolean.TRUE.equals(mods.get(name));
         mods.put(name, now);
         sendKey(modCode(name), now);
@@ -917,6 +922,7 @@ public class MainActivity extends Activity
     }
 
     private void pressKey(final Button btn, final KeyDef k) {
+        tapFeedback(btn);
         boolean needShift = k.needShift && !Boolean.TRUE.equals(mods.get("shift"));
         if (needShift) sendKey(KEY_LEFTSHIFT, true);
         sendKey(k.code, true);
@@ -996,7 +1002,7 @@ public class MainActivity extends Activity
     public void onQrScanned(String text) {
         String address = parseServerAddress(text);
         if (address == null) {
-            scannerStatus.setText("Not a valid KeyDeck URL - scan again");
+            scannerStatus.setText(getString(R.string.invalid_qr));
             scannerView.stop();
             scannerView.start();
             return;
@@ -1007,7 +1013,7 @@ public class MainActivity extends Activity
     @Override
     public void onCameraError(String message) {
         if (scannerStatus != null) {
-            scannerStatus.setText(message + "\nEnter the server URL below.");
+            scannerStatus.setText(getString(R.string.camera_error, message));
         }
     }
 
@@ -1039,6 +1045,8 @@ public class MainActivity extends Activity
     @Override
     public void onGamepadState(int mask, float analogX, float analogY) {
         if (!gamepadMode) return;
+        if ((mask & ~lastGamepadMask) != 0) tapFeedback(gamepadView);
+        lastGamepadMask = mask;
         sendGamepad(mask, analogX, analogY);
     }
 
@@ -1065,10 +1073,11 @@ public class MainActivity extends Activity
 
     @Override
     public void onClick(View view) {
-        if (view == connectButton) {
+        tapFeedback(view);
+        if (view == settingsButton || view == scannerSettingsButton) {
+            showSettings();
+        } else if (view == connectButton) {
             connectManual();
-        } else if (view == btButton) {
-            pickBluetoothDevice();
         } else if (view == pairButton) {
             showScanner();
         } else if (view == streamFullButton) {
@@ -1136,13 +1145,13 @@ public class MainActivity extends Activity
     // ------------------------------------------------------------------
     private void updateAudioButtons() {
         if (audioButton != null) {
-            audioButton.setText(audioOn ? "AUDIO ON" : "AUDIO OFF");
+            audioButton.setText(getString(audioOn ? R.string.btn_audio_on : R.string.btn_audio_off));
             audioButton.setBackground(roundedBox(audioOn ? COLOR_ACCENT : COLOR_PANEL, 12,
                     audioOn ? COLOR_ACCENT : COLOR_BORDER));
             audioButton.setTextColor(audioOn ? COLOR_INK : COLOR_TEXT);
         }
         if (audioOutButton != null) {
-            audioOutButton.setText(audioPhoneOnly ? "OUT: PHONE ONLY" : "OUT: LAPTOP+PHONE");
+            audioOutButton.setText(getString(audioPhoneOnly ? R.string.btn_out_phone : R.string.btn_out_both));
             audioOutButton.setBackground(roundedBox(audioPhoneOnly ? COLOR_ACCENT : COLOR_PANEL, 12,
                     audioPhoneOnly ? COLOR_ACCENT : COLOR_BORDER));
             audioOutButton.setTextColor(audioPhoneOnly ? COLOR_INK : COLOR_TEXT);
@@ -1256,7 +1265,7 @@ public class MainActivity extends Activity
             cameraRequested = true;
             requestPermissions(new String[]{Manifest.permission.CAMERA}, REQUEST_CAMERA);
         } else {
-            scannerStatus.setText(CAMERA_DENIED_HINT);
+            scannerStatus.setText(getString(R.string.camera_denied));
         }
     }
 
@@ -1264,95 +1273,56 @@ public class MainActivity extends Activity
     public void onRequestPermissionsResult(int requestCode, String[] permissions,
                                            int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == REQUEST_BT) {
-            boolean granted = grantResults.length > 0
-                    && grantResults[0] == PackageManager.PERMISSION_GRANTED;
-            if (granted) {
-                BluetoothAdapter adapter = getBluetoothAdapter();
-                if (adapter != null) showBluetoothDevices(adapter);
-            } else {
-                Toast.makeText(this, "Bluetooth permission denied", Toast.LENGTH_SHORT).show();
-            }
-            return;
-        }
         if (requestCode != REQUEST_CAMERA) return;
         boolean granted = grantResults.length > 0
                 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
         if (granted) {
-            scannerStatus.setText(SCAN_HINT);
+            scannerStatus.setText(getString(R.string.scan_hint));
             if (!deckVisible) scannerView.start();
         } else {
-            scannerStatus.setText(CAMERA_DENIED_HINT);
+            scannerStatus.setText(getString(R.string.camera_denied));
         }
     }
 
     // ------------------------------------------------------------------
-    // Bluetooth pairing + connection
+    // Tap feedback (click sound + vibration), set per phone in Settings
     // ------------------------------------------------------------------
-    private BluetoothAdapter getBluetoothAdapter() {
-        BluetoothManager manager = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
-        return manager != null ? manager.getAdapter() : null;
-    }
-
-    private boolean hasBtPermission() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            return true;
+    private void tapFeedback(View view) {
+        if (feedbackSound && audioManager != null) {
+            // The volume variant plays even when system touch sounds are off.
+            audioManager.playSoundEffect(AudioManager.FX_KEY_CLICK, 0.6f);
         }
-        return checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
-                == PackageManager.PERMISSION_GRANTED;
-    }
-
-    private void pickBluetoothDevice() {
-        BluetoothAdapter adapter = getBluetoothAdapter();
-        if (adapter == null) {
-            Toast.makeText(this, "This phone has no Bluetooth", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        if (!hasBtPermission()) {
-            requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, REQUEST_BT);
-            return;
-        }
-        showBluetoothDevices(adapter);
-    }
-
-    private void showBluetoothDevices(BluetoothAdapter adapter) {
-        if (!adapter.isEnabled()) {
-            Toast.makeText(this, "Turn on Bluetooth first", Toast.LENGTH_SHORT).show();
+        if (feedbackVibrate && vibrator != null && vibrator.hasVibrator()) {
             try {
-                startActivity(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE));
-            } catch (Exception ignored) {
+                if (Build.VERSION.SDK_INT >= 26) {
+                    vibrator.vibrate(VibrationEffect.createOneShot(18, VibrationEffect.DEFAULT_AMPLITUDE));
+                } else {
+                    vibrator.vibrate(18);
+                }
+            } catch (RuntimeException ignored) {
+                // Some devices refuse vibration (battery saver, missing hardware).
             }
-            return;
         }
-        Set<BluetoothDevice> bonded;
-        try {
-            bonded = adapter.getBondedDevices();
-        } catch (SecurityException exc) {
-            Toast.makeText(this, "Bluetooth permission needed", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        final List<BluetoothDevice> devices = new ArrayList<>(bonded);
-        if (devices.isEmpty()) {
-            Toast.makeText(this, "Pair with your PC in Bluetooth settings first",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
-        String[] labels = new String[devices.size()];
-        for (int i = 0; i < devices.size(); i++) {
-            BluetoothDevice device = devices.get(i);
-            String name = null;
-            try {
-                name = device.getName();
-            } catch (SecurityException ignored) {
-            }
-            if (name == null || name.isEmpty()) name = "Device";
-            labels[i] = name + "\n" + device.getAddress();
-        }
-        AlertDialog.Builder builder = new AlertDialog.Builder(this);
-        builder.setTitle("Choose your paired PC");
-        builder.setItems(labels, (dialog, which) -> connectToBluetooth(devices.get(which)));
-        builder.setNegativeButton("Cancel", (dialog, which) -> dialog.dismiss());
-        builder.show();
+    }
+
+    private void showSettings() {
+        final SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String[] labels = {getString(R.string.settings_sound), getString(R.string.settings_vibration)};
+        boolean[] checked = {feedbackSound, feedbackVibrate};
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.settings_title)
+                .setMultiChoiceItems(labels, checked, (dialog, which, isChecked) -> {
+                    if (which == 0) {
+                        feedbackSound = isChecked;
+                        prefs.edit().putBoolean(PREF_SOUND, isChecked).apply();
+                    } else {
+                        feedbackVibrate = isChecked;
+                        prefs.edit().putBoolean(PREF_VIBRATE, isChecked).apply();
+                    }
+                    if (isChecked) tapFeedback(null);
+                })
+                .setPositiveButton(R.string.settings_close, null)
+                .show();
     }
 
     // ------------------------------------------------------------------
@@ -1406,7 +1376,7 @@ public class MainActivity extends Activity
     private void connectManual() {
         String address = parseServerAddress(urlInput.getText().toString());
         if (address == null) {
-            Toast.makeText(this, "Enter a valid URL", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.enter_valid_url, Toast.LENGTH_SHORT).show();
             return;
         }
         connectToAddress(address);
@@ -1418,51 +1388,25 @@ public class MainActivity extends Activity
         int port = separator > 0 ? Integer.parseInt(address.substring(separator + 1)) : DEFAULT_PORT;
         lastHost = host;
         lastPort = port;
-        transportMode = "wlan";
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                .putString(PREF_TRANSPORT, "wlan")
                 .putString(PREF_SERVER, address).apply();
         showDeck();
-        if (streamView != null) streamView.setHint("connecting…");
+        if (streamView != null) streamView.setHint(getString(R.string.status_connecting));
         connectSocket(host, port);
-    }
-
-    private void connectToBluetooth(BluetoothDevice device) {
-        String mac = device.getAddress();
-        String name = null;
-        try {
-            name = device.getName();
-        } catch (SecurityException ignored) {
-        }
-        connectToBluetoothMac(mac, name != null && !name.isEmpty() ? name : mac);
-    }
-
-    private void connectToBluetoothMac(String mac, String name) {
-        lastBtMac = mac;
-        transportMode = "bt";
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                .putString(PREF_TRANSPORT, "bt")
-                .putString(PREF_BT_MAC, mac)
-                .putString(PREF_BT_NAME, name)
-                .apply();
-        showDeck();
-        if (streamView != null) streamView.setHint("connecting…");
-        connectBluetooth(mac);
     }
 
     @Override
     public void onSocketOpen() {
         mainHandler.post(() -> {
             if (client == null) return;
-            setStatus("bt".equals(transportMode) ? "connected · Bluetooth" : "connected · Wi-Fi",
-                    COLOR_OK);
+            setStatus(getString(R.string.status_connected), COLOR_OK);
             client.sendReset();
             if (gamepadMode && gamepadView != null) {
                 client.sendGamepad(gamepadView.getStateMask(),
                         gamepadView.getAnalogX(), gamepadView.getAnalogY());
             } else if (streamMode) {
                 client.sendStream(true);
-                if (streamView != null) streamView.setHint("PC screen · starting…");
+                if (streamView != null) streamView.setHint(getString(R.string.stream_starting));
             }
             if (!gamepadMode && audioOn) {
                 client.sendAudio(true);
@@ -1478,14 +1422,14 @@ public class MainActivity extends Activity
     public void onSocketClosed(String reason) {
         mainHandler.post(() -> {
             if (!deckVisible) return;
-            setStatus("disconnected · retrying…", COLOR_BAD);
+            setStatus(getString(R.string.status_retrying), COLOR_BAD);
             releaseAllHeld();
             frameBusy.set(false);
             stopAudio();
             if (streamView != null) {
                 streamView.cancelGesture();
                 streamView.clearFrame();
-                streamView.setHint("disconnected");
+                streamView.setHint(getString(R.string.stream_disconnected));
             }
             mainHandler.postDelayed(reconnectRunnable, RECONNECT_DELAY_MS);
         });
@@ -1557,7 +1501,7 @@ public class MainActivity extends Activity
         if (mouseBar != null) mouseBar.setVisibility(visibility);
         if (audioBar != null) audioBar.setVisibility(visibility);
         if (keyboardBox != null) keyboardBox.setVisibility(visibility);
-        if (streamFullButton != null) streamFullButton.setText(on ? "EXIT" : "⛶");
+        if (streamFullButton != null) streamFullButton.setText(on ? getString(R.string.btn_exit) : "⛶");
         applyViewMode();
         if (deckVisible && client != null) {
             sendDisplayFit();
@@ -1588,7 +1532,7 @@ public class MainActivity extends Activity
                     ? View.VISIBLE : View.GONE);
         }
         if (viewToggleButton != null) {
-            viewToggleButton.setText(streamMode ? "TOUCHPAD" : "SCREEN");
+            viewToggleButton.setText(getString(streamMode ? R.string.btn_touchpad : R.string.btn_screen));
             viewToggleButton.setVisibility(streamFullscreen ? View.GONE : View.VISIBLE);
         }
     }
@@ -1606,7 +1550,7 @@ public class MainActivity extends Activity
             sendStream(false);
         } else {
             if (touchpadView != null) touchpadView.cancelGesture();
-            if (streamView != null) streamView.setHint("PC screen · starting…");
+            if (streamView != null) streamView.setHint(getString(R.string.stream_starting));
             if (deckVisible && client != null) sendStream(true);
         }
         applyViewMode();
@@ -1643,30 +1587,8 @@ public class MainActivity extends Activity
         shutdownClient();
         DeckSocketClient socketClient = new DeckSocketClient(new DeckBridge(this));
         client = socketClient;
-        setStatus("connecting…", COLOR_WARN);
+        setStatus(getString(R.string.status_connecting), COLOR_WARN);
         socketClient.connect(host, port);
-    }
-
-    private void connectBluetooth(final String mac) {
-        mainHandler.removeCallbacks(reconnectRunnable);
-        skipNextResumeConnect = true;
-        shutdownClient();
-        BluetoothAdapter adapter = getBluetoothAdapter();
-        if (adapter == null) {
-            setStatus("Bluetooth not available", COLOR_BAD);
-            return;
-        }
-        BluetoothDevice device;
-        try {
-            device = adapter.getRemoteDevice(mac);
-        } catch (Exception exc) {
-            setStatus("Bluetooth device not found", COLOR_BAD);
-            return;
-        }
-        DeckBtClient btClient = new DeckBtClient(new DeckBridge(this));
-        client = btClient;
-        setStatus("connecting…", COLOR_WARN);
-        btClient.connect(device, BT_CHANNEL);
     }
 
     // ------------------------------------------------------------------
@@ -1719,7 +1641,7 @@ public class MainActivity extends Activity
             if (deckVisible && client != null) {
                 if (streamMode) {
                     sendStream(true);
-                    if (streamView != null) streamView.setHint("PC screen · starting…");
+                    if (streamView != null) streamView.setHint(getString(R.string.stream_starting));
                 }
                 if (audioOn) {
                     sendAudio(true);
@@ -1780,7 +1702,7 @@ public class MainActivity extends Activity
         scannerLayer.setVisibility(View.VISIBLE);
         urlInput.clearFocus();
         hideKeyboard();
-        scannerStatus.setText(SCAN_HINT);
+        scannerStatus.setText(getString(R.string.scan_hint));
         applyImmersive();
         startScannerIfPossible();
     }
@@ -1836,9 +1758,7 @@ public class MainActivity extends Activity
         super.onResume();
         applyImmersive();
         if (deckVisible) {
-            boolean isBt = "bt".equals(transportMode);
-            boolean hasTarget = isBt ? lastBtMac != null : lastHost != null;
-            if (hasTarget) {
+            if (lastHost != null) {
                 if (skipNextResumeConnect) {
                     skipNextResumeConnect = false;
                 } else {
@@ -1848,20 +1768,11 @@ public class MainActivity extends Activity
         } else if (!autoTried) {
             autoTried = true;
             SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-            if ("bt".equals(prefs.getString(PREF_TRANSPORT, "wlan"))) {
-                String mac = prefs.getString(PREF_BT_MAC, null);
-                if (mac != null && hasBtPermission()) {
-                    connectToBluetoothMac(mac, prefs.getString(PREF_BT_NAME, mac));
-                } else {
-                    startScannerIfPossible();
-                }
+            String saved = prefs.getString(PREF_SERVER, null);
+            if (saved != null && parseServerAddress(saved) != null) {
+                connectToAddress(parseServerAddress(saved));
             } else {
-                String saved = prefs.getString(PREF_SERVER, null);
-                if (saved != null && parseServerAddress(saved) != null) {
-                    connectToAddress(parseServerAddress(saved));
-                } else {
-                    startScannerIfPossible();
-                }
+                startScannerIfPossible();
             }
         } else {
             startScannerIfPossible();

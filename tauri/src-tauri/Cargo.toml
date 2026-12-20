@@ -4,15 +4,19 @@ version = "0.1.0"
 description = "KeyDeck receiver (keyboard, touchpad, screen and audio stream from your phone)"
 edition = "2021"
 
+[workspace]
+members = ["server"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
 base64 = "0.22"
-qrcode = { version = "0.15", default-features = false, features = ["std", "svg"] }
+keydeck-server = { path = "server" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]

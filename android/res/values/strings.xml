@@ -1,4 +1,43 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">KeyDeck</string>
+    <string name="scan_hint">Scan the QR code, or enter the URL below</string>
+    <string name="camera_denied">Camera permission denied - enter the URL below</string>
+    <string name="camera_unavailable">Camera unavailable: %1$s</string>
+    <string name="camera_error">%1$s\nEnter the server URL below.</string>
+    <string name="invalid_qr">Not a valid KeyDeck URL - scan again</string>
+    <string name="url_hint">or enter URL: http://192.168.x.x:8090</string>
+    <string name="connect">Connect</string>
+    <string name="enter_valid_url">Enter a valid URL</string>
+    <string name="status_connecting">connecting…</string>
+    <string name="status_connected">connected · Wi-Fi</string>
+    <string name="status_retrying">disconnected · retrying…</string>
+    <string name="stream_disconnected">disconnected</string>
+    <string name="stream_starting">PC screen · starting…</string>
+    <string name="stream_waiting">PC screen · waiting…</string>
+    <string name="stream_title">PC SCREEN</string>
+    <string name="touchpad_title">TOUCHPAD</string>
+    <string name="touchpad_hint_move">drag = move · tap = click</string>
+    <string name="touchpad_hint_scroll">2-finger = scroll / right click</string>
+    <string name="btn_gamepad">GAMEPAD</string>
+    <string name="btn_pair">PAIR</string>
+    <string name="btn_settings">⋮</string>
+    <string name="btn_left_click">L CLICK</string>
+    <string name="btn_right_click">R CLICK</string>
+    <string name="btn_drag">DRAG</string>
+    <string name="btn_audio_off">AUDIO OFF</string>
+    <string name="btn_audio_on">AUDIO ON</string>
+    <string name="btn_out_both">OUT: LAPTOP+PHONE</string>
+    <string name="btn_out_phone">OUT: PHONE ONLY</string>
+    <string name="btn_touchpad">TOUCHPAD</string>
+    <string name="btn_screen">SCREEN</string>
+    <string name="btn_exit">EXIT</string>
+    <string name="btn_keydeck">KEYDECK</string>
+    <string name="btn_layout">LAYOUT</string>
+    <string name="btn_reset">RESET</string>
+    <string name="btn_done">DONE</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_sound">Click sound</string>
+    <string name="settings_vibration">Vibration</string>
+    <string name="settings_close">Close</string>
 </resources>

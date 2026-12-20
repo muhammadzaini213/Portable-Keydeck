@@ -221,11 +221,11 @@ public class TouchpadView extends View {
         canvas.drawRoundRect(panel, radius, radius, strokePaint);
 
         titlePaint.setTextSize(dp(15));
-        canvas.drawText("TOUCHPAD", panel.centerX(), panel.centerY() - dp(2), titlePaint);
+        canvas.drawText(getContext().getString(R.string.touchpad_title), panel.centerX(), panel.centerY() - dp(2), titlePaint);
         hintPaint.setTextSize(dp(10.5f));
-        canvas.drawText("drag = move · tap = click", panel.centerX(),
+        canvas.drawText(getContext().getString(R.string.touchpad_hint_move), panel.centerX(),
                 panel.centerY() + dp(18), hintPaint);
-        canvas.drawText("2-finger = scroll / right click", panel.centerX(),
+        canvas.drawText(getContext().getString(R.string.touchpad_hint_scroll), panel.centerX(),
                 panel.centerY() + dp(34), hintPaint);
     }
 }

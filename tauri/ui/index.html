@@ -85,53 +85,97 @@
   }
   .hint { color: var(--muted); font-size: 11.5px; line-height: 1.5; }
   a { color: var(--accent); }
+  .lang { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+  .lang button { border: none; border-radius: 0; padding: 6px 10px; font-size: 12px; background: var(--panel); color: var(--muted); }
+  .lang button.on { background: var(--accent); color: #1a1a00; font-weight: 600; }
 </style>
 </head>
 <body>
   <header>
     <div>
       <h1>KeyDeck</h1>
-      <div class="sub">PC receiver · keyboard, touchpad, screen &amp; audio from your phone</div>
+      <div class="sub" data-i18n="subtitle">PC receiver · keyboard, touchpad, screen &amp; audio from your phone</div>
     </div>
     <div class="spacer"></div>
+    <div class="lang" role="group" aria-label="Language">
+      <button id="langEn" type="button">EN</button><button id="langId" type="button">ID</button>
+    </div>
     <span class="pill"><span class="dot" id="dot"></span><span id="stateText">server stopped</span></span>
   </header>
 
   <div class="bar">
-    <label class="hint" for="port">Port</label>
+    <label class="hint" for="port" data-i18n="port">Port</label>
     <input id="port" type="number" value="8090" min="1" max="65535">
-    <button class="primary" id="startBtn">Start receiver</button>
-    <button class="danger" id="stopBtn" disabled>Stop</button>
+    <button class="primary" id="startBtn" data-i18n="start">Start receiver</button>
+    <button class="danger" id="stopBtn" disabled data-i18n="stop">Stop</button>
     <div class="spacer"></div>
     <span class="hint" id="serverPath"></span>
   </div>
 
   <div class="grid">
     <div class="card">
-      <h2>Pair your phone</h2>
+      <h2 data-i18n="pairTitle">Pair your phone</h2>
       <div class="qr-wrap">
         <img id="qr" alt="Pairing QR code">
-        <div class="placeholder" id="qrPlaceholder">
+        <div class="placeholder" id="qrPlaceholder" data-i18n-html="qrPlaceholder">
           Start the receiver to get the pairing QR code.<br>
           Scan it with the KeyDeck Android app.
         </div>
       </div>
       <div class="url" id="pairUrl">—</div>
-      <div class="hint">Wi-Fi (same network) or Bluetooth. The Android app also has a URL field and a Bluetooth button.</div>
+      <div class="hint" data-i18n="pairHint">Phone and PC on the same Wi-Fi network (or USB tethering). The Android app also has a URL field.</div>
     </div>
 
     <div class="card">
-      <h2>Receiver status</h2>
-      <div class="row"><span class="k">Address</span><span class="v" id="infoUrl">—</span></div>
-      <div class="row"><span class="k">Bluetooth</span><span class="v" id="infoBt">—</span></div>
-      <div class="row"><span class="k">Phone audio only</span><span class="v">toggle in the Android app (OUT: PHONE ONLY)</span></div>
-      <div class="row"><span class="k">Display fit</span><span class="v">automatic in fullscreen stream</span></div>
-      <h2 style="margin-top:6px">Log</h2>
-      <div class="log" id="log">KeyDeck receiver ready. Press "Start receiver".</div>
+      <h2 data-i18n="statusTitle">Receiver status</h2>
+      <div class="row"><span class="k" data-i18n="address">Address</span><span class="v" id="infoUrl">—</span></div>
+      <div class="row"><span class="k" data-i18n="screenStream">Screen stream</span><span class="v" id="infoScreen">—</span></div>
+      <div class="row"><span class="k" data-i18n="audioStream">Audio stream</span><span class="v" id="infoAudio">—</span></div>
+      <div class="row"><span class="k" data-i18n="phoneAudio">Phone audio only</span><span class="v" data-i18n="phoneAudioValue">toggle in the Android app (OUT: PHONE ONLY)</span></div>
+      <div class="row"><span class="k" data-i18n="displayFit">Display fit</span><span class="v" data-i18n="displayFitValue">automatic in fullscreen stream</span></div>
+      <h2 style="margin-top:6px" data-i18n="log">Log</h2>
+      <div class="log" id="log"></div>
     </div>
   </div>
 
 <script>
+  // EN/ID text for the window. Server log lines stay in English.
+  const STRINGS = {
+    en: {
+      subtitle: 'PC receiver · keyboard, touchpad, screen & audio from your phone',
+      port: 'Port', start: 'Start receiver', stop: 'Stop',
+      pairTitle: 'Pair your phone',
+      qrPlaceholder: 'Start the receiver to get the pairing QR code.<br>Scan it with the KeyDeck Android app.',
+      pairHint: 'Phone and PC on the same Wi-Fi network (or USB tethering). The Android app also has a URL field.',
+      statusTitle: 'Receiver status', address: 'Address', screenStream: 'Screen stream', audioStream: 'Audio stream',
+      phoneAudio: 'Phone audio only', phoneAudioValue: 'toggle in the Android app (OUT: PHONE ONLY)',
+      displayFit: 'Display fit', displayFitValue: 'automatic in fullscreen stream',
+      log: 'Log', ready: 'KeyDeck receiver ready. Press "Start receiver".',
+      stopped: 'server stopped', starting: 'starting…', running: 'receiver running',
+      builtIn: 'built-in server', error: 'error'
+    },
+    id: {
+      subtitle: 'Penerima PC · keyboard, touchpad, layar & audio dari HP Anda',
+      port: 'Port', start: 'Mulai penerima', stop: 'Hentikan',
+      pairTitle: 'Pasangkan HP Anda',
+      qrPlaceholder: 'Mulai penerima untuk mendapatkan kode QR.<br>Pindai dengan aplikasi Android KeyDeck.',
+      pairHint: 'HP dan PC di jaringan Wi-Fi yang sama (atau USB tethering). Aplikasi Android juga punya kolom URL.',
+      statusTitle: 'Status penerima', address: 'Alamat', screenStream: 'Stream layar', audioStream: 'Stream audio',
+      phoneAudio: 'Audio hanya di HP', phoneAudioValue: 'atur di aplikasi Android (KELUAR: HP SAJA)',
+      displayFit: 'Sesuaikan layar', displayFitValue: 'otomatis saat stream layar penuh',
+      log: 'Log', ready: 'Penerima KeyDeck siap. Tekan "Mulai penerima".',
+      stopped: 'server berhenti', starting: 'memulai…', running: 'penerima berjalan',
+      builtIn: 'server bawaan', error: 'galat'
+    }
+  };
+  function pickLang() {
+    const saved = localStorage.getItem('keydeck-lang');
+    if (saved === 'en' || saved === 'id') return saved;
+    return (navigator.language || '').toLowerCase().startsWith('id') ? 'id' : 'en';
+  }
+  let lang = pickLang();
+  const t = (key) => (STRINGS[lang] && STRINGS[lang][key]) || STRINGS.en[key] || key;
+
   const invoke = window.__TAURI__.core.invoke;
   const listen = window.__TAURI__.event.listen;
 
@@ -144,15 +188,42 @@
   const qrPlaceholder = document.getElementById('qrPlaceholder');
   const pairUrl = document.getElementById('pairUrl');
   const infoUrl = document.getElementById('infoUrl');
-  const infoBt = document.getElementById('infoBt');
+  const infoScreen = document.getElementById('infoScreen');
+  const infoAudio = document.getElementById('infoAudio');
   const logBox = document.getElementById('log');
   const serverPath = document.getElementById('serverPath');
 
   let running = false;
+  let stateKey = 'stopped';
   let lastQrAt = 0;
   let pollTimer = null;
 
+  function setState(key) {
+    stateKey = key;
+    stateText.textContent = t(key);
+  }
+
+  function applyLang() {
+    document.documentElement.lang = lang;
+    document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
+    document.querySelectorAll('[data-i18n-html]').forEach((el) => { el.innerHTML = t(el.dataset.i18nHtml); });
+    document.getElementById('langEn').classList.toggle('on', lang === 'en');
+    document.getElementById('langId').classList.toggle('on', lang === 'id');
+    setState(stateKey);
+    if (serverPath.textContent) serverPath.textContent = t('builtIn');
+    if (logBox.dataset.ready === '1') logBox.textContent = t('ready');
+  }
+
+  function setLang(value) {
+    lang = value;
+    localStorage.setItem('keydeck-lang', value);
+    applyLang();
+  }
+  document.getElementById('langEn').addEventListener('click', () => setLang('en'));
+  document.getElementById('langId').addEventListener('click', () => setLang('id'));
+
   function appendLog(line) {
+    logBox.dataset.ready = '0';
     const atBottom = logBox.scrollTop + logBox.clientHeight >= logBox.scrollHeight - 30;
     logBox.textContent += (logBox.textContent ? '\n' : '') + line;
     const lines = logBox.textContent.split('\n');
@@ -166,13 +237,14 @@
     stopBtn.disabled = !running;
     portInput.disabled = running;
     dot.className = 'dot' + (running ? ' wait' : '');
-    stateText.textContent = running ? 'starting…' : 'server stopped';
+    setState(running ? 'starting' : 'stopped');
     if (!running) {
       qr.style.display = 'none';
       qrPlaceholder.style.display = 'block';
       pairUrl.textContent = '—';
       infoUrl.textContent = '—';
-      infoBt.textContent = '—';
+      infoScreen.textContent = '—';
+      infoAudio.textContent = '—';
       clearTimeout(pollTimer);
     } else {
       pollStatus();
@@ -201,17 +273,16 @@
       const raw = await invoke('get_status', { port });
       const status = JSON.parse(raw);
       dot.className = 'dot on';
-      stateText.textContent = 'receiver running';
+      setState('running');
       pairUrl.textContent = status.pairing_url || ('http://' + location.hostname + ':' + port + '/');
       infoUrl.textContent = 'http://127.0.0.1:' + port + '/';
-      infoBt.textContent = status.bluetooth_name
-        ? status.bluetooth_name + ' · channel ' + status.bluetooth_channel
-        : 'unavailable';
+      infoScreen.textContent = status.screen_stream || '—';
+      infoAudio.textContent = status.audio_stream || '—';
       refreshQr(port);
     } catch (e) {
       if (running) {
         dot.className = 'dot wait';
-        stateText.textContent = 'starting…';
+        setState('starting');
       }
     }
     pollTimer = setTimeout(pollStatus, 1500);
@@ -220,18 +291,19 @@
   startBtn.addEventListener('click', async () => {
     const port = Number(portInput.value) || 8090;
     logBox.textContent = '';
+    logBox.dataset.ready = '0';
     lastQrAt = 0;
     try {
       await invoke('start_server', { port });
       setRunning(true);
     } catch (e) {
-      appendLog('[error] ' + e);
+      appendLog('[' + t('error') + '] ' + e);
       setRunning(false);
     }
   });
 
   stopBtn.addEventListener('click', async () => {
-    try { await invoke('stop_server'); } catch (e) { appendLog('[error] ' + e); }
+    try { await invoke('stop_server'); } catch (e) { appendLog('[' + t('error') + '] ' + e); }
     setRunning(false);
   });
 
@@ -244,13 +316,17 @@
     try { invoke('stop_server'); } catch (e) {}
   });
 
+  logBox.dataset.ready = '1';
+  applyLang();
+
   (async () => {
     try {
-      serverPath.textContent = await invoke('server_location');
+      await invoke('server_location');
+      serverPath.textContent = t('builtIn');
       const isRunning = await invoke('server_running');
       if (isRunning) setRunning(true);
     } catch (e) {
-      appendLog('[error] ' + e);
+      appendLog('[' + t('error') + '] ' + e);
     }
   })();
 </script>

@@ -1,0 +1,2 @@
+tests/protocol/*.txt text eol=lf
+tests/protocol/*.jsonl text eol=lf

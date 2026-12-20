@@ -46,7 +46,7 @@ public class ScreenStreamView extends View {
     private Listener listener;
     private Bitmap frame;
     private float aspect = 16f / 10f;
-    private String hint = "PC screen · waiting…";
+    private String hint;
 
     private int mode = MODE_NONE;
     private float downX, downY, lastX, lastY;
@@ -58,6 +58,7 @@ public class ScreenStreamView extends View {
 
     public ScreenStreamView(Context context) {
         super(context);
+        hint = context.getString(R.string.stream_waiting);
         setKeepScreenOn(true);
 
         fillPaint.setStyle(Paint.Style.FILL);
@@ -300,7 +301,7 @@ public class ScreenStreamView extends View {
             canvas.drawBitmap(frame, null, drawRect, bitmapPaint);
         } else {
             titlePaint.setTextSize(dp(15));
-            canvas.drawText("PC SCREEN", panel.centerX(), panel.centerY() - dp(4), titlePaint);
+            canvas.drawText(getContext().getString(R.string.stream_title), panel.centerX(), panel.centerY() - dp(4), titlePaint);
             hintPaint.setTextSize(dp(11));
             canvas.drawText(hint, panel.centerX(), panel.centerY() + dp(16), hintPaint);
         }
