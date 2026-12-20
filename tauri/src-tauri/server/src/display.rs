@@ -156,7 +156,9 @@ pub fn target_size(native: (u32, u32), phone_w: i64, phone_h: i64) -> (u32, u32)
             screen_h,
         )
     };
-    let width = (width - width % 2).min(screen_w).max(320);
+    // cvt builds modes in 8-pixel character cells: any other width comes back
+    // rounded, and the mode would not match what was asked for.
+    let width = (width - width % 8).min(screen_w).max(320);
     let height = (height - height % 2).min(screen_h).max(200);
     (width as u32, height as u32)
 }
@@ -176,6 +178,8 @@ struct Xrandr {
     output: String,
     native: (u32, u32),
     orig_mode: String,
+    /// The KeyDeck mode added to the output, removed again on restore.
+    added_mode: Option<String>,
 }
 
 fn parse_size(text: &str) -> Option<(u32, u32)> {
@@ -271,7 +275,15 @@ impl Xrandr {
             output,
             native,
             orig_mode,
+            added_mode: None,
         })
+    }
+}
+
+impl Xrandr {
+    fn forget_mode(&self, mode: &str) {
+        run4(&["xrandr", "--delmode", &self.output, mode]);
+        run4(&["xrandr", "--rmmode", mode]);
     }
 }
 
@@ -305,8 +317,15 @@ impl ModeBackend for Xrandr {
         newmode.extend(params.iter().map(String::as_str));
         run4(&newmode);
         run4(&["xrandr", "--addmode", &self.output, &mode_name]);
+        if let Some(old) = self.added_mode.replace(mode_name.clone()) {
+            if old != mode_name {
+                self.forget_mode(&old);
+            }
+        }
         run4(&["xrandr", "--output", &self.output, "--mode", &mode_name]);
         if !has_geometry(&run4(&["xrandr"]), width, height) {
+            // Never leave the laptop in a mode nobody is going to undo.
+            self.restore();
             return Err(format!("could not set mode {width}x{height}"));
         }
         Ok(())
@@ -320,6 +339,9 @@ impl ModeBackend for Xrandr {
             "--mode",
             &self.orig_mode,
         ]);
+        if let Some(mode) = self.added_mode.take() {
+            self.forget_mode(&mode);
+        }
     }
 }
 
@@ -330,7 +352,9 @@ mod tests {
     #[test]
     fn target_keeps_phone_aspect() {
         assert_eq!(target_size((1920, 1080), 2400, 1080), (1920, 864));
-        assert_eq!(target_size((1920, 1080), 1080, 2400), (486, 1080));
+        assert_eq!(target_size((1920, 1080), 1080, 2400), (480, 1080));
+        // An upright 540x960 phone on a 1920x1200 laptop: 675 rounds to 672.
+        assert_eq!(target_size((1920, 1200), 540, 960), (672, 1200));
         assert_eq!(target_size((1920, 1080), 0, 0), (1920, 1080));
         assert_eq!(target_size((1920, 1080), 16, 9), (1920, 1080));
     }
