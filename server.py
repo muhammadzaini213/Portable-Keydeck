@@ -29,7 +29,6 @@ Standard library only (optional OpenCV for the pairing QR code).
 import argparse
 import atexit
 import base64
-import fcntl
 import hashlib
 import html
 import http.server
@@ -44,6 +43,11 @@ import subprocess
 import sys
 import threading
 import time
+
+try:  # Linux only (uinput ioctls); absent on Windows
+    import fcntl
+except ImportError:  # pragma: no cover - non-Unix platforms
+    fcntl = None
 
 # ---------------------------------------------------------------------------
 # Linux input / uinput constants (see /usr/include/linux/uinput.h)
@@ -193,9 +197,11 @@ def _iow(type_char, nr, size):
 UINPUT_SETUP_STRUCT = struct.Struct("@HHHH80sI")
 UINPUT_ABS_SETUP_STRUCT = struct.Struct("@H2xiiiiii")
 INPUT_EVENT_STRUCT = struct.Struct("@llHHi")
-assert UINPUT_SETUP_STRUCT.size == 92
-assert UINPUT_ABS_SETUP_STRUCT.size == 28
-assert INPUT_EVENT_STRUCT.size == 24
+if sys.platform.startswith("linux"):
+    # Kernel struct layouts; only meaningful on Linux (long is 4 bytes on Windows).
+    assert UINPUT_SETUP_STRUCT.size == 92
+    assert UINPUT_ABS_SETUP_STRUCT.size == 28
+    assert INPUT_EVENT_STRUCT.size == 24
 
 UI_DEV_CREATE = _io("U", 1)
 UI_DEV_DESTROY = _io("U", 2)
@@ -2302,17 +2308,7 @@ class DeckHTTPHandler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?", 1)[0]
 
-        if path in ("/", "/index.html"):
-            try:
-                with open(self.server.web_index_path, "rb") as handle:
-                    data = handle.read()
-            except OSError as exc:
-                self._send_bytes(500, "text/plain; charset=utf-8", str(exc).encode())
-                return
-            self._send_bytes(200, "text/html; charset=utf-8", data)
-            return
-
-        if path == "/pair":
+        if path in ("/", "/index.html", "/pair"):
             self._send_bytes(200, "text/html; charset=utf-8", self._pair_page())
             return
 
@@ -2433,6 +2429,31 @@ class DeckHTTPServer(http.server.ThreadingHTTPServer):
 # Main
 # ---------------------------------------------------------------------------
 
+def watch_parent_pipe(server):
+    """Stop the server once stdin reaches EOF.
+
+    The desktop receiver keeps the write end of our stdin open and closes it to
+    stop us. The OS also closes it when the receiver exits or crashes, so the
+    server cannot be left running in the background. This works through the
+    PyInstaller one-file launcher too, because the real Python process inherits
+    the same pipe.
+    """
+    stream = getattr(sys.stdin, "buffer", None)
+    if stream is None:
+        return
+
+    def wait_for_eof():
+        try:
+            while stream.read(4096):
+                pass
+        except (OSError, ValueError):
+            pass
+        print("[deck] receiver closed the control pipe; stopping.")
+        server.shutdown()
+
+    threading.Thread(target=wait_for_eof, name="parent-pipe", daemon=True).start()
+
+
 def main():
     try:
         sys.stdout.reconfigure(line_buffering=True)
@@ -2450,12 +2471,10 @@ def main():
                         help="do not start the Bluetooth RFCOMM listener")
     parser.add_argument("--bt-channel", type=int, default=BT_CHANNEL_DEFAULT,
                         help="RFCOMM channel for Bluetooth (default 1)")
+    parser.add_argument("--exit-on-stdin-close", action="store_true",
+                        help="stop when stdin closes (used by the desktop receiver, so the "
+                             "server never outlives it)")
     args = parser.parse_args()
-
-    base_dir = os.path.dirname(os.path.abspath(__file__))
-    web_index = os.path.join(base_dir, "web", "index.html")
-    if not os.path.isfile(web_index):
-        raise SystemExit(f"File not found: {web_index}")
 
     deck = DeckInput(dry_run=args.dry_run)
     streamer = ScreenStreamer()
@@ -2478,7 +2497,6 @@ def main():
     server = DeckHTTPServer((args.bind, args.port), DeckHTTPHandler)
     server.deck = deck
     server.session = session
-    server.web_index_path = web_index
     server.streamer = streamer
     server.audio = audio
     server.router = router
@@ -2520,7 +2538,6 @@ def main():
     if args.dry_run:
         print(" Mode             : dry-run (no uinput devices)")
     print(f" Server           : http://{args.bind}:{args.port}")
-    print(f" Browser page     : http://127.0.0.1:{args.port}/")
     print(f" Pairing URL      : {pair_url}")
     print(f" Pairing page     : http://127.0.0.1:{args.port}/pair")
     if addresses:
@@ -2539,6 +2556,8 @@ def main():
             print()
 
     atexit.register(deck.close)
+    if args.exit_on_stdin_close:
+        watch_parent_pipe(server)
     try:
         server.serve_forever(poll_interval=0.2)
     except KeyboardInterrupt:

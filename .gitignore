@@ -15,3 +15,6 @@ tauri/src-tauri/gen/schemas/
 # Logs and OS files
 *.log
 .DS_Store
+
+# Bundled server built by CI (PyInstaller)
+tauri/src-tauri/binaries/

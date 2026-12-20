@@ -631,7 +631,7 @@ public class MainActivity extends Activity
     }
 
     // ------------------------------------------------------------------
-    // Keyboard model (must match keydeck/web/index.html)
+    // Keyboard model
     // ------------------------------------------------------------------
     private static KeyDef key(String label, int code) {
         return new KeyDef(label, code, null, 1f, KIND_KEY, false, null, null);
