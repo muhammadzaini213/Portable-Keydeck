@@ -32,7 +32,7 @@
 
 **Switch mid-session:** the GAMEPAD button in the header and the KEYDECK button on the gamepad layer swap modes without disconnecting — no reconnect, no lost session.
 
-**Tap feedback and languages:** optional click sound and vibration on key, button and gamepad presses (phone settings, the **⋮** button; sound off and vibration on by default). Both apps speak English and Indonesian: the phone follows its system language, the receiver window follows the PC language and has an EN/ID switch.
+**Tap feedback and languages:** optional click sound and vibration on key, button and gamepad presses (sound off and vibration on by default). Both apps speak English and Indonesian: on the phone pick **Follow phone**, **English** or **Bahasa Indonesia** in ⋮ settings; the receiver window follows the PC language and has an **EN | ID** switch at the top right.
 
 **Desktop receiver:** one installer per platform with the server built in (Rust, in the same process) — no Python, no terminal. The window starts the server and shows the pairing QR code, URL, stream status, and log.
 
@@ -71,10 +71,11 @@ The phone and the PC must be on the same Wi-Fi network (USB tethering works too)
 ## Controls
 
 - **Keyboard:** ABC / SYM layers, FN row (F1–F12), sticky CTRL/ALT/SHIFT/SUPER, arrows, TAB/CAPS/HOME/END/INS/DEL, auto-shift symbols, repeat on BKSP/DEL.
-- **Top area:** **TOUCHPAD** / **SCREEN** swaps between the touchpad and the streamed PC screen; screen frames are sent only in SCREEN mode.
-- **Screen stream:** tap = left click, drag = left drag, 2-finger tap = right click, 2-finger drag = scroll. **⛶** makes the stream fullscreen and follows phone rotation; **EXIT** or Back leaves.
+- **Header:** connection status, **SCREEN** (shows the PC screen in the top area, gold while on; tap again for the touchpad), **GAMEPAD**, **⋮** settings and **PAIR**. Screen frames are sent only while SCREEN is on.
+- **Settings (⋮):** click sound, vibration, touchpad sensitivity and language (**Follow phone** / **English** / **Bahasa Indonesia**; applies at once and reconnects). Also on the scan screen, top right.
+- **Screen stream:** tap = left click, drag = left drag, 2-finger tap = right click, 2-finger drag = scroll. **FULL** makes the stream fullscreen and follows phone rotation; **EXIT** or Back leaves.
 - **Audio bar:** **AUDIO OFF / ON** streams PC audio to the phone; **OUT: LAPTOP+PHONE / PHONE ONLY** routes laptop audio to the phone only and restores it on exit or disconnect.
-- **Display fit:** in fullscreen stream the phone sends its screen size and the PC switches to a matching xrandr mode (for example 1920x864) with no stretch or crop; restored on exit or disconnect.
+- **Display fit:** in fullscreen stream the phone sends its screen size and the PC switches to a matching xrandr mode (for example 1920x864, or 672x1200 with the phone upright; widths come in steps of 8) with no stretch or crop. The original mode is restored and the added mode removed on exit, disconnect or Stop.
 - **Bottom navigation bar:** the app hides only the status bar; the phone navigation bar stays visible and its space is reserved.
 - **Gamepad:** tap **GAMEPAD** in the header to open the gamepad; tap **KEYDECK** to return. **LAYOUT** edits the controls (drag to move, gold corner to resize), **RESET** restores defaults, **DONE** saves. The layout and last mode are saved on the phone.
 
