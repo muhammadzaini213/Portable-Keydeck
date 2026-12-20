@@ -1,4 +1,8 @@
-name: Tauri build
+name: Build and release
+
+# Every push to main (or a v* tag, or a manual run) builds the Android APK and
+# the Tauri receiver for Linux, Windows and macOS, then publishes them together
+# as one GitHub release. Pull requests only build, they do not release.
 
 on:
   push:
@@ -8,11 +12,47 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: tauri-${{ github.ref }}
+  group: release-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build:
+  android:
+    name: Build (android)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install Android build-tools and platform
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;34.0.0" "platforms;android-34"
+
+      # Optional: store a keystore (base64) in the ANDROID_KEYSTORE_BASE64 secret
+      # so every release is signed with the same key and installs as an update.
+      # The keystore must use alias "keydeck" and password "android" (see build.sh).
+      - name: Restore signing keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        if: env.KEYSTORE_B64 != ''
+        run: echo "$KEYSTORE_B64" | base64 -d > android/debug.keystore
+
+      - name: Build APK
+        run: bash android/build.sh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: keydeck-android
+          path: android/KeyDeck.apk
+          if-no-files-found: error
+
+  desktop:
     name: Build (${{ matrix.name }})
     strategy:
       fail-fast: false
@@ -72,7 +112,7 @@ jobs:
             -exec cp {} dist/ \;
           ls -la dist
 
-      - name: Upload artifacts
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: keydeck-${{ matrix.name }}
@@ -81,19 +121,38 @@ jobs:
 
   release:
     name: Publish release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    if: github.event_name != 'pull_request'
+    needs: [android, desktop]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick release tag
+        id: tag
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "name=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            version=$(python3 -c "import json; print(json.load(open('tauri/src-tauri/tauri.conf.json'))['version'])")
+            echo "name=v${version}-build.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
 
+      - name: List release files
+        run: ls -la dist
+
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.tag.outputs.name }}
+          name: KeyDeck ${{ steps.tag.outputs.name }}
+          target_commitish: ${{ github.sha }}
           files: dist/*
           generate_release_notes: true
+          make_latest: true
