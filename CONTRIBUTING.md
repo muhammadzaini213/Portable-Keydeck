@@ -45,6 +45,7 @@ cd android && ./build.sh
 - **Keep dependencies out.** The server needs only a few small crates (`serde_json`, `base64`, `sha1_smol`, `qrcode`, `jpeg-encoder`, plus `libc` / `windows-sys` for OS calls), the Android app uses platform APIs plus the bundled ZXing core, and the receiver has no npm toolchain. Ask in an issue before adding a dependency.
 - **Keep the protocol in sync.** A change to a message type touches the server (`tauri/src-tauri/server/src/session.rs`), the Android app, the protocol table in `README.md` and the replay test in `tests/protocol/` together.
 - **Mind every platform.** OS-specific code lives behind per-OS backends (`input/`, `capture.rs`, `audio.rs`, `display.rs`) and `cfg` guards, so the server builds and starts on Linux, Windows and macOS. CI runs the server tests on all of them.
+- **Write text in both languages.** Every user-facing string goes in English and Indonesian: Android in `android/res/values/strings.xml` with the same keys in `values-in/` and `values-id/`, the receiver window in the `STRINGS` dictionary in `tauri/ui/index.html`. Key caps and the server log stay English.
 - **Keep the style.** Match the code around your change; the UI uses the gold `#fed001` on dark `#1b1b1b` / `#2d2d2d` palette.
 - **Gamepad name.** If you rename the virtual gamepad, update `retroarch/udev/KeyDeck Gamepad.cfg` too.
 
