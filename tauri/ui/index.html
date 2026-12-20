@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KeyDeck Receiver</title>
+<style>
+  :root {
+    --bg: #1b1b1b;
+    --panel: #2d2d2d;
+    --panel2: #3a3a3a;
+    --border: #4a4a4a;
+    --accent: #fed001;
+    --accent-bg: #3a3200;
+    --text: #f2f2f2;
+    --muted: #9a9a9a;
+    --ok: #fed001;
+    --bad: #9a9a9a;
+    --warn: #fed001;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 14px;
+  }
+  header { display: flex; align-items: center; gap: 12px; }
+  h1 {
+    margin: 0; font-size: 20px; letter-spacing: .18em; text-transform: uppercase;
+    color: var(--accent); font-weight: 700;
+  }
+  .sub { color: var(--muted); font-size: 12px; margin-top: 3px; letter-spacing: .04em; }
+  .spacer { flex: 1; }
+  .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  button, input {
+    font: inherit; color: var(--text); background: var(--panel2);
+    border: 1px solid var(--border); border-radius: 10px; padding: 9px 14px;
+    outline: none;
+  }
+  input[type=number] { width: 92px; text-align: center; }
+  button { cursor: pointer; transition: background .15s, border-color .15s; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #1a1a00; font-weight: 600; }
+  button.danger { background: #2d2d2d; border-color: #fed001; color: #fed001; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px;
+    border-radius: 999px; background: var(--panel); border: 1px solid var(--border);
+    font-size: 12px; color: var(--muted);
+  }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--bad); }
+  .dot.on { background: var(--ok); box-shadow: 0 0 8px #fed00188; }
+  .dot.wait { background: var(--warn); }
+  .grid { display: grid; grid-template-columns: 320px 1fr; gap: 14px; flex: 1; min-height: 0; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 16px;
+    padding: 16px; display: flex; flex-direction: column; gap: 10px; min-height: 0;
+  }
+  .card h2 {
+    margin: 0; font-size: 11px; letter-spacing: .16em; text-transform: uppercase;
+    color: var(--muted); font-weight: 600;
+  }
+  .qr-wrap {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    background: #1b1b1b; border: 1px dashed var(--border); border-radius: 12px;
+    min-height: 230px; padding: 10px;
+  }
+  .qr-wrap img { width: 100%; max-width: 260px; height: auto; border-radius: 10px; background: #fff; padding: 8px; display: none; }
+  .qr-wrap .placeholder { color: var(--muted); font-size: 12px; text-align: center; line-height: 1.5; }
+  .url {
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 15px;
+    color: var(--accent); background: #1b1b1b; border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px 12px; word-break: break-all;
+  }
+  .row { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; padding: 7px 0; border-bottom: 1px solid #3a3a3a; }
+  .row:last-child { border-bottom: none; }
+  .row .k { color: var(--muted); }
+  .row .v { text-align: right; word-break: break-word; }
+  .log {
+    flex: 1; min-height: 140px; overflow: auto; background: #141414;
+    border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px;
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 11.5px;
+    line-height: 1.55; color: #d0d0d0; white-space: pre-wrap;
+  }
+  .hint { color: var(--muted); font-size: 11.5px; line-height: 1.5; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>KeyDeck</h1>
+      <div class="sub">PC receiver · keyboard, touchpad, screen &amp; audio from your phone</div>
+    </div>
+    <div class="spacer"></div>
+    <span class="pill"><span class="dot" id="dot"></span><span id="stateText">server stopped</span></span>
+  </header>
+
+  <div class="bar">
+    <label class="hint" for="port">Port</label>
+    <input id="port" type="number" value="8090" min="1" max="65535">
+    <button class="primary" id="startBtn">Start receiver</button>
+    <button class="danger" id="stopBtn" disabled>Stop</button>
+    <div class="spacer"></div>
+    <span class="hint" id="serverPath"></span>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Pair your phone</h2>
+      <div class="qr-wrap">
+        <img id="qr" alt="Pairing QR code">
+        <div class="placeholder" id="qrPlaceholder">
+          Start the receiver to get the pairing QR code.<br>
+          Scan it with the KeyDeck Android app.
+        </div>
+      </div>
+      <div class="url" id="pairUrl">—</div>
+      <div class="hint">Wi-Fi (same network) or Bluetooth. The Android app also has a URL field and a Bluetooth button.</div>
+    </div>
+
+    <div class="card">
+      <h2>Receiver status</h2>
+      <div class="row"><span class="k">Address</span><span class="v" id="infoUrl">—</span></div>
+      <div class="row"><span class="k">Bluetooth</span><span class="v" id="infoBt">—</span></div>
+      <div class="row"><span class="k">Phone audio only</span><span class="v">toggle in the Android app (OUT: PHONE ONLY)</span></div>
+      <div class="row"><span class="k">Display fit</span><span class="v">automatic in fullscreen stream</span></div>
+      <h2 style="margin-top:6px">Log</h2>
+      <div class="log" id="log">KeyDeck receiver ready. Press "Start receiver".</div>
+    </div>
+  </div>
+
+<script>
+  const invoke = window.__TAURI__.core.invoke;
+  const listen = window.__TAURI__.event.listen;
+
+  const portInput = document.getElementById('port');
+  const startBtn = document.getElementById('startBtn');
+  const stopBtn = document.getElementById('stopBtn');
+  const dot = document.getElementById('dot');
+  const stateText = document.getElementById('stateText');
+  const qr = document.getElementById('qr');
+  const qrPlaceholder = document.getElementById('qrPlaceholder');
+  const pairUrl = document.getElementById('pairUrl');
+  const infoUrl = document.getElementById('infoUrl');
+  const infoBt = document.getElementById('infoBt');
+  const logBox = document.getElementById('log');
+  const serverPath = document.getElementById('serverPath');
+
+  let running = false;
+  let lastQrAt = 0;
+  let pollTimer = null;
+
+  function appendLog(line) {
+    const atBottom = logBox.scrollTop + logBox.clientHeight >= logBox.scrollHeight - 30;
+    logBox.textContent += (logBox.textContent ? '\n' : '') + line;
+    const lines = logBox.textContent.split('\n');
+    if (lines.length > 400) logBox.textContent = lines.slice(-300).join('\n');
+    if (atBottom) logBox.scrollTop = logBox.scrollHeight;
+  }
+
+  function setRunning(value) {
+    running = value;
+    startBtn.disabled = running;
+    stopBtn.disabled = !running;
+    portInput.disabled = running;
+    dot.className = 'dot' + (running ? ' wait' : '');
+    stateText.textContent = running ? 'starting…' : 'server stopped';
+    if (!running) {
+      qr.style.display = 'none';
+      qrPlaceholder.style.display = 'block';
+      pairUrl.textContent = '—';
+      infoUrl.textContent = '—';
+      infoBt.textContent = '—';
+      clearTimeout(pollTimer);
+    } else {
+      pollStatus();
+    }
+  }
+
+  async function refreshQr(port) {
+    const now = Date.now();
+    if (now - lastQrAt < 4000) return;
+    lastQrAt = now;
+    try {
+      const dataUrl = await invoke('get_qr', { port });
+      qr.src = dataUrl;
+      qr.style.display = 'block';
+      qrPlaceholder.style.display = 'none';
+    } catch (e) {
+      // QR can be unavailable when OpenCV is missing; URL still works.
+    }
+  }
+
+  async function pollStatus() {
+    clearTimeout(pollTimer);
+    if (!running) return;
+    const port = Number(portInput.value) || 8090;
+    try {
+      const raw = await invoke('get_status', { port });
+      const status = JSON.parse(raw);
+      dot.className = 'dot on';
+      stateText.textContent = 'receiver running';
+      pairUrl.textContent = status.pairing_url || ('http://' + location.hostname + ':' + port + '/');
+      infoUrl.textContent = 'http://127.0.0.1:' + port + '/';
+      infoBt.textContent = status.bluetooth_name
+        ? status.bluetooth_name + ' · channel ' + status.bluetooth_channel
+        : 'unavailable';
+      refreshQr(port);
+    } catch (e) {
+      if (running) {
+        dot.className = 'dot wait';
+        stateText.textContent = 'starting…';
+      }
+    }
+    pollTimer = setTimeout(pollStatus, 1500);
+  }
+
+  startBtn.addEventListener('click', async () => {
+    const port = Number(portInput.value) || 8090;
+    logBox.textContent = '';
+    lastQrAt = 0;
+    try {
+      await invoke('start_server', { port });
+      setRunning(true);
+    } catch (e) {
+      appendLog('[error] ' + e);
+      setRunning(false);
+    }
+  });
+
+  stopBtn.addEventListener('click', async () => {
+    try { await invoke('stop_server'); } catch (e) { appendLog('[error] ' + e); }
+    setRunning(false);
+  });
+
+  listen('server-log', (event) => appendLog(event.payload));
+  listen('server-state', (event) => {
+    if (!event.payload && running) setRunning(false);
+  });
+
+  window.addEventListener('beforeunload', () => {
+    try { invoke('stop_server'); } catch (e) {}
+  });
+
+  (async () => {
+    try {
+      serverPath.textContent = await invoke('server_location');
+      const isRunning = await invoke('server_running');
+      if (isRunning) setRunning(true);
+    } catch (e) {
+      appendLog('[error] ' + e);
+    }
+  })();
+</script>
+</body>
+</html>

@@ -1,0 +1,549 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#1b1b1b">
+<title>KeyDeck</title>
+<style>
+  :root {
+    --bg: #1b1b1b;
+    --panel: #2d2d2d;
+    --panel-2: #3a3a3a;
+    --line: #4a4a4a;
+    --text: #f2f2f2;
+    --muted: #9a9a9a;
+    --accent: #fed001;
+    --accent-dim: #7a6600;
+    --danger: #9a9a9a;
+    --ok: #fed001;
+    --warn: #fed001;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    user-select: none; -webkit-user-select: none;
+    touch-action: manipulation;
+  }
+  #app {
+    display: flex; flex-direction: column;
+    height: 100dvh; max-width: 1100px; margin: 0 auto;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .bar {
+    display: flex; align-items: center; gap: 8px;
+    padding: 6px 10px; font-size: 12px;
+  }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--danger); flex: 0 0 auto; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  #statusText { flex: 1; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chip {
+    border: 1px solid var(--line); background: var(--panel);
+    color: var(--text); border-radius: 8px; padding: 5px 10px;
+    font-size: 12px; font-weight: 600; letter-spacing: .04em;
+    cursor: pointer; touch-action: manipulation;
+  }
+  .chip:active { background: var(--panel-2); }
+  .chip.on { background: var(--accent); color: #1a1a00; border-color: var(--accent); }
+  #sensVal { width: 34px; text-align: center; color: var(--accent); font-weight: 700; font-size: 12px; }
+
+  #mouseBar {
+    display: flex; gap: 8px; padding: 0 10px 8px;
+  }
+  #mouseBar .mbtn {
+    flex: 1; border: 1px solid var(--line); border-radius: 12px;
+    background: var(--panel); color: var(--text);
+    padding: 12px 6px; font-size: 12px; font-weight: 700; letter-spacing: .08em;
+    touch-action: none;
+  }
+  #mouseBar .mbtn:active { background: var(--panel-2); border-color: var(--accent); }
+  #mouseBar .mbtn.on { background: var(--accent); color: #1a1a00; border-color: var(--accent); }
+
+  #padWrap { flex: 1 1 0; min-height: 120px; padding: 0 10px 8px; display: flex; }
+  #pad {
+    flex: 1; border-radius: 18px; border: 1.5px solid var(--line);
+    background:
+      radial-gradient(circle at 50% 45%, #3a3a3a 0%, var(--panel) 70%);
+    position: relative; touch-action: none; overflow: hidden;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 6px; color: var(--muted);
+  }
+  #pad.active { border-color: var(--accent); }
+  #pad .padTitle { font-size: 15px; letter-spacing: .32em; font-weight: 700; color: var(--text); opacity: .85; }
+  #pad .padHint { font-size: 11px; letter-spacing: .04em; }
+
+  #kb {
+    padding: 0 6px 8px; display: flex; flex-direction: column; gap: 5px;
+  }
+  .row { display: flex; gap: 5px; height: 46px; }
+  .fnrow .row { height: 40px; }
+  .key {
+    flex: 1 1 0; min-width: 0; border: 1px solid var(--line);
+    border-radius: 9px; background: var(--panel); color: var(--text);
+    font-size: 15px; font-weight: 600; font-family: inherit;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    line-height: 1; padding: 0 2px; touch-action: none; cursor: pointer;
+    transition: background .05s;
+  }
+  .key .alt { font-size: 9px; color: var(--muted); margin-top: 3px; font-weight: 500; }
+  .key.fn { background: var(--panel-2); font-size: 11px; letter-spacing: .05em; color: var(--muted); }
+  .key.fn .lbl { font-size: 11px; }
+  .key.mod { font-size: 11px; letter-spacing: .05em; background: var(--panel-2); }
+  .key.mod.on { background: var(--accent); color: #1a1a00; border-color: var(--accent); }
+  .key.accent { background: #3a3200; border-color: #7a6600; }
+  .key.down { background: var(--accent); color: #1a1a00; border-color: var(--accent); }
+  .key.down .alt { color: #4a3f00; }
+  @media (max-height: 620px) {
+    .row { height: 40px; }
+    .fnrow .row { height: 34px; }
+  }
+  #overlay {
+    position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+    background: #1b1b1bcc; color: var(--text); font-size: 14px; text-align: center; padding: 20px; z-index: 9;
+  }
+  #overlay.show { display: flex; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="bar">
+    <span id="dot" class="dot"></span>
+    <span id="statusText">connecting…</span>
+    <button class="chip" id="sensDown">−</button>
+    <span id="sensVal">1.6</span>
+    <button class="chip" id="sensUp">+</button>
+    <button class="chip" id="fsBtn">FULL</button>
+  </div>
+  <div id="mouseBar">
+    <button class="mbtn" id="btnL">L CLICK</button>
+    <button class="mbtn" id="btnR">R CLICK</button>
+    <button class="mbtn" id="btnDrag">DRAG</button>
+  </div>
+  <div id="padWrap">
+    <div id="pad">
+      <div class="padTitle">TOUCHPAD</div>
+      <div class="padHint">drag = move · tap = left click · 2-finger drag = scroll · 2-finger tap = right click</div>
+    </div>
+  </div>
+  <div id="kb"></div>
+</div>
+<div id="overlay"><div>KeyDeck is offline.<br>Reconnecting to the server…</div></div>
+
+<script>
+"use strict";
+
+// ---------------------------------------------------------------------------
+// Protocol + key model (must match keydeck/android MainActivity.java)
+// ---------------------------------------------------------------------------
+var ws = null;
+var connected = false;
+var reconnectTimer = null;
+
+function send(msg) {
+  if (ws && ws.readyState === 1) {
+    try { ws.send(JSON.stringify(msg)); } catch (e) {}
+  }
+}
+function sendKey(code, down) { send({ t: "k", c: code, d: down ? 1 : 0 }); }
+function sendMove(dx, dy) { send({ t: "m", x: dx, y: dy }); }
+function sendButton(k, down) { send({ t: "b", k: k, d: down ? 1 : 0 }); }
+function sendWheel(steps) { send({ t: "w", y: steps }); }
+
+function setStatus(text, state) {
+  document.getElementById("statusText").textContent = text;
+  var dot = document.getElementById("dot");
+  dot.className = "dot" + (state === "on" ? " on" : "");
+  document.getElementById("overlay").className = connected ? "" : "show";
+}
+
+function connect() {
+  if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+  var proto = location.protocol === "https:" ? "wss://" : "ws://";
+  try { if (ws) ws.close(); } catch (e) {}
+  ws = new WebSocket(proto + location.host + "/ws");
+  setStatus("connecting…", "wait");
+  ws.onopen = function () {
+    connected = true;
+    setStatus("connected", "on");
+    send({ t: "reset" });
+  };
+  ws.onclose = function () {
+    connected = false;
+    releaseAllLocal();
+    setStatus("disconnected · retrying…", "wait");
+    reconnectTimer = setTimeout(connect, 1500);
+  };
+  ws.onerror = function () { try { ws.close(); } catch (e) {} };
+}
+
+// ---------------------------------------------------------------------------
+// Key model
+// ---------------------------------------------------------------------------
+var MOD_CODES = { ctrl: 29, alt: 56, shift: 42, super: 125 };
+var mods = { ctrl: false, alt: false, shift: false, super: false };
+var layer = "abc";   // "abc" | "sym"
+var fnOn = false;
+
+function K(label, code, opt) {
+  var k = { label: label, code: code, alt: "", weight: 1, kind: "key", needShift: false, target: "" };
+  if (opt) for (var p in opt) k[p] = opt[p];
+  return k;
+}
+function MOD(name, label) { return K(label, MOD_CODES[name], { kind: "mod", mod: name, weight: 1.15 }); }
+
+function digitsRow(shifted) {
+  var alts = "!@#$%^&*()";
+  var row = [K("ESC", 1, { weight: 1.25, kind: "action" })];
+  for (var i = 0; i < 10; i++) {
+    var code = 2 + i;
+    if (shifted) {
+      row.push(K(alts[i], code, { needShift: true, alt: String((i + 1) % 10) }));
+    } else {
+      row.push(K(String((i + 1) % 10), code, { alt: alts[i] }));
+    }
+  }
+  return row;
+}
+
+function abcRows() {
+  var qwerty = "qwertyuiop", asdf = "asdfghjkl", zxcv = "zxcvbnm";
+  var r1 = [K("TAB", 15, { weight: 1.4, kind: "action" })];
+  for (var i = 0; i < 10; i++) r1.push(K(qwerty[i], 16 + i, { alt: qwerty[i].toUpperCase() }));
+  var r2 = [];
+  for (var j = 0; j < 9; j++) r2.push(K(asdf[j], 30 + j, { alt: asdf[j].toUpperCase() }));
+  r2.push(K(";", 39, { alt: ":" }));
+  var r3 = [MOD("shift", "SHIFT")];
+  r3[0].weight = 1.4;
+  for (var m = 0; m < 7; m++) r3.push(K(zxcv[m], 44 + m, { alt: zxcv[m].toUpperCase() }));
+  r3.push(K("BKSP", 14, { weight: 1.6, kind: "repeat" }));
+  var r4 = [
+    K("?123", 0, { weight: 1.4, kind: "layer", target: "sym" }),
+    K("FN", 0, { weight: 1.0, kind: "fn", cls: "fn" + (fnOn ? " on" : "") }),
+    K(",", 51, { alt: "<" }),
+    K("SPACE", 57, { weight: 4.2 }),
+    K(".", 52, { alt: ">" }),
+    K("ENTER", 28, { weight: 1.6, kind: "action", cls: "accent" })
+  ];
+  return [digitsRow(false), r1, r2, r3, r4];
+}
+
+function symRows() {
+  var marks = "!@#$%^&*()";
+  var r0 = [K("`", 41, { alt: "~" })];
+  for (var i = 0; i < 10; i++) r0.push(K(marks[i], 2 + i, { needShift: true, alt: String((i + 1) % 10) }));
+  var labels = ["-", "=", "[", "]", "\\", ";", "'", ",", ".", "/"];
+  var alts = ["_", "+", "{", "}", "|", ":", "\"", "<", ">", "?"];
+  var codes = [12, 13, 26, 27, 43, 39, 40, 51, 52, 53];
+  var r1 = [];
+  for (var j = 0; j < labels.length; j++) r1.push(K(labels[j], codes[j], { alt: alts[j] }));
+  var r2 = [
+    K("TAB", 15, { kind: "action" }), K("CAPS", 58, { kind: "action" }),
+    K("HOME", 102, { kind: "action" }), K("END", 107, { kind: "action" }),
+    K("PGUP", 104, { kind: "action" }), K("PGDN", 109, { kind: "action" }),
+    K("INS", 110, { kind: "action" }), K("DEL", 111, { kind: "repeat" })
+  ];
+  var r3 = [MOD("shift", "SHIFT")];
+  r3[0].weight = 1.4;
+  var zxcv = "zxcvbnm";
+  for (var m = 0; m < 7; m++) r3.push(K(zxcv[m], 44 + m, { alt: zxcv[m].toUpperCase() }));
+  r3.push(K("BKSP", 14, { weight: 1.6, kind: "repeat" }));
+  var r4 = [
+    K("ABC", 0, { weight: 1.4, kind: "layer", target: "abc" }),
+    K("FN", 0, { weight: 1.0, kind: "fn", cls: "fn" + (fnOn ? " on" : "") }),
+    K(",", 51, { alt: "<" }),
+    K("SPACE", 57, { weight: 4.2 }),
+    K(".", 52, { alt: ">" }),
+    K("ENTER", 28, { weight: 1.6, kind: "action", cls: "accent" })
+  ];
+  return [r0, r1, r2, r3, r4];
+}
+
+function controlStrip() {
+  return [
+    MOD("ctrl", "CTRL"), MOD("alt", "ALT"), MOD("shift", "SHIFT"), MOD("super", "SUPER"),
+    K("←", 105, { kind: "action" }), K("↑", 103, { kind: "action" }),
+    K("↓", 108, { kind: "action" }), K("→", 106, { kind: "action" })
+  ];
+}
+
+function fnRow() {
+  var row = [];
+  for (var i = 0; i < 10; i++) row.push(K("F" + (i + 1), 59 + i, { kind: "action" }));
+  row.push(K("F11", 87, { kind: "action" }));
+  row.push(K("F12", 88, { kind: "action" }));
+  return row;
+}
+
+// ---------------------------------------------------------------------------
+// Held key tracking + press logic
+// ---------------------------------------------------------------------------
+var held = {};          // keyId -> { code, autoShift, repeatTimer, interval }
+var keySeq = 0;
+
+function releaseAllLocal() {
+  for (var id in held) {
+    var h = held[id];
+    if (h.repeatTimer) clearTimeout(h.repeatTimer);
+    if (h.interval) clearInterval(h.interval);
+    sendKey(h.code, false);
+    if (h.autoShift) sendKey(MOD_CODES.shift, false);
+    delete held[id];
+  }
+}
+
+function pressNormal(id, k) {
+  var needShift = k.needShift && !mods.shift;
+  if (needShift) sendKey(MOD_CODES.shift, true);
+  sendKey(k.code, true);
+  var h = { code: k.code, autoShift: needShift, repeatTimer: null, interval: null };
+  held[id] = h;
+  if (k.kind === "repeat") {
+    h.repeatTimer = setTimeout(function () {
+      h.interval = setInterval(function () {
+        if (!held[id]) return;
+        sendKey(k.code, false);
+        sendKey(k.code, true);
+      }, 65);
+    }, 420);
+  }
+}
+
+function releaseNormal(id) {
+  var h = held[id];
+  if (!h) return;
+  if (h.repeatTimer) clearTimeout(h.repeatTimer);
+  if (h.interval) clearInterval(h.interval);
+  sendKey(h.code, false);
+  if (h.autoShift) sendKey(MOD_CODES.shift, false);
+  delete held[id];
+}
+
+function toggleMod(name, btn) {
+  mods[name] = !mods[name];
+  sendKey(MOD_CODES[name], mods[name]);
+  if (btn) btn.className = "key " + (mods[name] ? "mod on" : "mod");
+}
+
+function buildKeyboard() {
+  var kb = document.getElementById("kb");
+  kb.innerHTML = "";
+
+  var strip = document.createElement("div");
+  strip.className = "row";
+  controlStrip().forEach(function (k) {
+    strip.appendChild(makeKeyButton(k, "mod" + (mods[k.mod] ? " on" : "")));
+  });
+  kb.appendChild(strip);
+
+  if (fnOn) {
+    var fnWrap = document.createElement("div");
+    fnWrap.className = "fnrow";
+    var frow = document.createElement("div");
+    frow.className = "row";
+    fnRow().forEach(function (k) { frow.appendChild(makeKeyButton(k, k.kind === "action" ? "fn" : "")); });
+    fnWrap.appendChild(frow);
+    kb.appendChild(fnWrap);
+  }
+
+  var rows = layer === "sym" ? symRows() : abcRows();
+  rows.forEach(function (row) {
+    var el = document.createElement("div");
+    el.className = "row";
+    row.forEach(function (k) { el.appendChild(makeKeyButton(k)); });
+    kb.appendChild(el);
+  });
+}
+
+function makeKeyButton(k, extraCls) {
+  var btn = document.createElement("div");
+  var cls = "key";
+  if (k.kind === "mod") cls += " mod";
+  else if (k.kind === "fn") cls += " fn";
+  else if (k.kind === "layer" || k.kind === "repeat" || k.kind === "action") cls += " fn";
+  if (k.cls) cls += " " + k.cls;
+  if (extraCls) cls += " " + extraCls;
+  btn.className = cls;
+  btn.style.flexGrow = String(k.weight);
+  btn.style.flexBasis = "0";
+
+  var lbl = document.createElement("span");
+  lbl.className = "lbl";
+  lbl.textContent = k.label;
+  btn.appendChild(lbl);
+  if (k.alt) {
+    var alt = document.createElement("span");
+    alt.className = "alt";
+    alt.textContent = k.alt;
+    btn.appendChild(alt);
+  }
+
+  var id = "k" + (++keySeq);
+  btn.dataset.id = id;
+
+  btn.addEventListener("pointerdown", function (ev) {
+    ev.preventDefault();
+    try { btn.setPointerCapture(ev.pointerId); } catch (e) {}
+    if (k.kind === "mod") { toggleMod(k.mod, btn); return; }
+    if (k.kind === "layer") { layer = k.target; buildKeyboard(); return; }
+    if (k.kind === "fn") { fnOn = !fnOn; buildKeyboard(); return; }
+    btn.classList.add("down");
+    pressNormal(id, k);
+  });
+  var up = function (ev) {
+    if (ev) ev.preventDefault();
+    if (k.kind === "key" || k.kind === "repeat" || k.kind === "action") {
+      btn.classList.remove("down");
+      releaseNormal(id);
+    }
+  };
+  btn.addEventListener("pointerup", up);
+  btn.addEventListener("pointercancel", up);
+  btn.addEventListener("contextmenu", function (ev) { ev.preventDefault(); });
+  return btn;
+}
+
+// ---------------------------------------------------------------------------
+// Touchpad gestures
+// ---------------------------------------------------------------------------
+var sens = parseFloat(localStorage.getItem("keydeck_sens") || "1.6");
+if (!(sens >= 0.6 && sens <= 3.0)) sens = 1.6;
+
+function applySens() {
+  document.getElementById("sensVal").textContent = sens.toFixed(1);
+  localStorage.setItem("keydeck_sens", String(sens));
+}
+
+var pad = document.getElementById("pad");
+var pointers = new Map();
+var padMode = "none";   // none | cursor | scroll
+var lastX = 0, lastY = 0, downX = 0, downY = 0, downTime = 0, moved = false;
+var accX = 0, accY = 0;
+var scrollLastY = 0, scrollStartY = 0, scrollAcc = 0, scrollMoved = false;
+
+function avgY() {
+  var sum = 0, n = 0;
+  pointers.forEach(function (p) { sum += p.y; n++; });
+  return n ? sum / n : 0;
+}
+function padActive(on) { pad.classList.toggle("active", on); }
+
+pad.addEventListener("pointerdown", function (ev) {
+  ev.preventDefault();
+  try { pad.setPointerCapture(ev.pointerId); } catch (e) {}
+  pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+  if (pointers.size === 1) {
+    padMode = "cursor";
+    downX = lastX = ev.clientX;
+    downY = lastY = ev.clientY;
+    downTime = performance.now();
+    moved = false; accX = 0; accY = 0;
+  } else if (pointers.size === 2) {
+    padMode = "scroll";
+    scrollStartY = scrollLastY = avgY();
+    scrollAcc = 0; scrollMoved = false;
+    moved = false;
+  }
+  padActive(true);
+});
+
+pad.addEventListener("pointermove", function (ev) {
+  var p = pointers.get(ev.pointerId);
+  if (!p) return;
+  p.x = ev.clientX; p.y = ev.clientY;
+  if (padMode === "cursor" && pointers.size === 1) {
+    var dx = (ev.clientX - lastX) * sens;
+    var dy = (ev.clientY - lastY) * sens;
+    lastX = ev.clientX; lastY = ev.clientY;
+    accX += dx; accY += dy;
+    var ix = Math.trunc(accX), iy = Math.trunc(accY);
+    if (ix !== 0 || iy !== 0) {
+      accX -= ix; accY -= iy;
+      sendMove(ix, iy);
+    }
+    if (Math.abs(ev.clientX - downX) > 10 || Math.abs(ev.clientY - downY) > 10) moved = true;
+  } else if (padMode === "scroll" && pointers.size >= 2) {
+    var y = avgY();
+    var step = 14 * (window.devicePixelRatio > 1 ? 1 : 1);
+    scrollAcc += (y - scrollLastY);
+    scrollLastY = y;
+    var steps = Math.trunc(scrollAcc / step);
+    if (steps !== 0) {
+      scrollAcc -= steps * step;
+      sendWheel(-steps);
+    }
+    if (Math.abs(y - scrollStartY) > 12) scrollMoved = true;
+  }
+});
+
+function padUp(ev) {
+  if (!pointers.has(ev.pointerId)) return;
+  pointers.delete(ev.pointerId);
+  if (pointers.size > 0) return;
+  padActive(false);
+  var dt = performance.now() - downTime;
+  if (padMode === "cursor") {
+    if (!moved && dt < 260) sendButton("l", true), sendButton("l", false);
+  } else if (padMode === "scroll") {
+    if (!scrollMoved && !moved && dt < 300) sendButton("r", true), sendButton("r", false);
+  }
+  padMode = "none";
+}
+pad.addEventListener("pointerup", padUp);
+pad.addEventListener("pointercancel", padUp);
+pad.addEventListener("contextmenu", function (ev) { ev.preventDefault(); });
+
+// ---------------------------------------------------------------------------
+// Mouse bar
+// ---------------------------------------------------------------------------
+var dragOn = false;
+var dragBtn = document.getElementById("btnDrag");
+function flash(btn, on) { btn.classList.toggle("on", on); }
+
+document.getElementById("btnL").addEventListener("pointerdown", function (ev) {
+  ev.preventDefault();
+  sendButton("l", true); sendButton("l", false);
+});
+document.getElementById("btnR").addEventListener("pointerdown", function (ev) {
+  ev.preventDefault();
+  sendButton("r", true); sendButton("r", false);
+});
+dragBtn.addEventListener("pointerdown", function (ev) {
+  ev.preventDefault();
+  dragOn = !dragOn;
+  sendButton("l", dragOn);
+  flash(dragBtn, dragOn);
+});
+
+// ---------------------------------------------------------------------------
+// Sensitivity + fullscreen
+// ---------------------------------------------------------------------------
+document.getElementById("sensDown").addEventListener("click", function () {
+  sens = Math.max(0.6, Math.round((sens - 0.1) * 10) / 10); applySens();
+});
+document.getElementById("sensUp").addEventListener("click", function () {
+  sens = Math.min(3.0, Math.round((sens + 0.1) * 10) / 10); applySens();
+});
+document.getElementById("fsBtn").addEventListener("click", function () {
+  var el = document.documentElement;
+  if (document.fullscreenElement) { document.exitFullscreen && document.exitFullscreen(); }
+  else if (el.requestFullscreen) { el.requestFullscreen().catch(function () {}); }
+});
+
+// ---------------------------------------------------------------------------
+// Start
+// ---------------------------------------------------------------------------
+applySens();
+buildKeyboard();
+connect();
+document.addEventListener("visibilitychange", function () {
+  if (document.hidden) {
+    releaseAllLocal();
+    if (dragOn) { dragOn = false; sendButton("l", false); flash(dragBtn, false); }
+  }
+});
+window.addEventListener("beforeunload", function () { send({ t: "reset" }); });
+</script>
+</body>
+</html>

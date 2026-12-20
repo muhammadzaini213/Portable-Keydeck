@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.pyc
+
+# Android build outputs
+android/build/
+android/KeyDeck.apk
+android/KeyDeck.apk.idsig
+android/debug.keystore
+
+# Tauri / Rust build outputs
+tauri/src-tauri/target/
+tauri/src-tauri/gen/schemas/
+
+# Logs and OS files
+*.log
+.DS_Store
