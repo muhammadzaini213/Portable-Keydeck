@@ -126,7 +126,17 @@ jobs:
         shell: bash
         run: |
           bin=$(ls tauri/src-tauri/binaries/keydeck-server-*)
-          "$bin" --help
+          "$bin" --help > /dev/null
+          "$bin" --dry-run --no-bluetooth --no-qr --port 18090 > server.log 2>&1 &
+          pid=$!
+          ok=""
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18090/status; then ok=1; break; fi
+            sleep 1
+          done
+          kill "$pid" 2>/dev/null || true
+          cat server.log
+          [ -n "$ok" ] || { echo "bundled server did not answer /status"; exit 1; }
 
       - name: Cache Rust build
         uses: swatinem/rust-cache@v2

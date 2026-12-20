@@ -197,9 +197,11 @@ def _iow(type_char, nr, size):
 UINPUT_SETUP_STRUCT = struct.Struct("@HHHH80sI")
 UINPUT_ABS_SETUP_STRUCT = struct.Struct("@H2xiiiiii")
 INPUT_EVENT_STRUCT = struct.Struct("@llHHi")
-assert UINPUT_SETUP_STRUCT.size == 92
-assert UINPUT_ABS_SETUP_STRUCT.size == 28
-assert INPUT_EVENT_STRUCT.size == 24
+if sys.platform.startswith("linux"):
+    # Kernel struct layouts; only meaningful on Linux (long is 4 bytes on Windows).
+    assert UINPUT_SETUP_STRUCT.size == 92
+    assert UINPUT_ABS_SETUP_STRUCT.size == 28
+    assert INPUT_EVENT_STRUCT.size == 24
 
 UI_DEV_CREATE = _io("U", 1)
 UI_DEV_DESTROY = _io("U", 2)

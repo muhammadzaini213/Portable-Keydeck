@@ -186,6 +186,7 @@ Portable-Keydeck/
 ├── scripts/                   # CI version stamping, RetroArch profile installer
 ├── docs/                      # README preview images
 ├── .github/workflows/         # Build and release pipeline
+├── CONTRIBUTING.md, CODE_OF_CONDUCT.md, SECURITY.md
 ├── LICENSE
 └── README.md
 ```
@@ -204,6 +205,10 @@ MIT — see [LICENSE](LICENSE).
 
 KeyDeck runs on your own devices and local network. It sends input, screen frames, and audio only between the phone and the PC you connect to. No analytics, no accounts, no cloud.
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md). Report security problems privately as described in [SECURITY.md](SECURITY.md).
+
 ## Connect
 
-[![GitHub](https://img.shields.io/badge/GitHub-muhammadzaini213-fed001?style=for-the-badge&logo=github&logoColor=1a1a00)](https://github.com/muhammadzaini213)
+[![GitHub](https://img.shields.io/badge/GitHub-Muhammad%20Zaini-fed001?style=for-the-badge&logo=github&logoColor=1a1a00)](https://github.com/muhammadzaini213)
