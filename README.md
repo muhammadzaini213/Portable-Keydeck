@@ -45,7 +45,7 @@ Get the latest build from [**GitHub Releases**](https://github.com/muhammadzaini
 | Windows | `KeyDeck_x.y.z_x64-setup.exe` or `KeyDeck_x.y.z_x64_en-US.msi` |
 | macOS (Apple Silicon) | `KeyDeck_x.y.z_aarch64.dmg` |
 | macOS (Intel) | `KeyDeck_x.y.z_x64.dmg` |
-| Linux | `KeyDeck_x.y.z_amd64.deb`, `KeyDeck-x.y.z-1.x86_64.rpm`, or `KeyDeck_x.y.z_amd64.AppImage` |
+| Linux | `KeyDeck_x.y.z_amd64.deb` (Debian, Ubuntu, Mint) or `KeyDeck-x.y.z-1.x86_64.rpm` (Fedora, openSUSE) |
 | RetroArch (optional) | `KeyDeck-Gamepad-RetroArch.cfg` |
 
 > The builds are not code-signed yet. Windows SmartScreen: **More info → Run anyway**. macOS: right-click the app → **Open**. Android: allow installing from this source when asked.

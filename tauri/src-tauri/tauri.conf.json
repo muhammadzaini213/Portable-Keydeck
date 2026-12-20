@@ -25,7 +25,14 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": [
+      "deb",
+      "rpm",
+      "nsis",
+      "msi",
+      "app",
+      "dmg"
+    ],
     "category": "Utility",
     "shortDescription": "KeyDeck receiver: keyboard, touchpad, screen and audio from your phone",
     "icon": [
