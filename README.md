@@ -32,6 +32,8 @@
 
 **Switch mid-session:** the GAMEPAD button in the header and the KEYDECK button on the gamepad layer swap modes without disconnecting — no reconnect, no lost session.
 
+**Tap feedback and languages:** optional click sound and vibration on key, button and gamepad presses (phone settings, the **⋮** button; sound off and vibration on by default). Both apps speak English and Indonesian: the phone follows its system language, the receiver window follows the PC language and has an EN/ID switch.
+
 **Desktop receiver:** one installer per platform with the server built in (Rust, in the same process) — no Python, no terminal. The window starts the server and shows the pairing QR code, URL, stream status, and log.
 
 ## Download

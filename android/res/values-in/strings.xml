@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="scan_hint">Pindai kode QR, atau masukkan URL di bawah</string>
+    <string name="camera_denied">Izin kamera ditolak - masukkan URL di bawah</string>
+    <string name="camera_unavailable">Kamera tidak tersedia: %1$s</string>
+    <string name="camera_error">%1$s\nMasukkan URL server di bawah.</string>
+    <string name="invalid_qr">Bukan URL KeyDeck yang valid - pindai lagi</string>
+    <string name="url_hint">atau masukkan URL: http://192.168.x.x:8090</string>
+    <string name="connect">Hubungkan</string>
+    <string name="enter_valid_url">Masukkan URL yang valid</string>
+    <string name="status_connecting">menghubungkan…</string>
+    <string name="status_connected">terhubung · Wi-Fi</string>
+    <string name="status_retrying">terputus · mencoba lagi…</string>
+    <string name="stream_disconnected">terputus</string>
+    <string name="stream_starting">layar PC · memulai…</string>
+    <string name="stream_waiting">layar PC · menunggu…</string>
+    <string name="stream_title">LAYAR PC</string>
+    <string name="touchpad_title">TOUCHPAD</string>
+    <string name="touchpad_hint_move">seret = gerak · ketuk = klik</string>
+    <string name="touchpad_hint_scroll">2 jari = gulir / klik kanan</string>
+    <string name="btn_gamepad">GAMEPAD</string>
+    <string name="btn_pair">PASANG</string>
+    <string name="btn_settings">⋮</string>
+    <string name="btn_left_click">KLIK KIRI</string>
+    <string name="btn_right_click">KLIK KANAN</string>
+    <string name="btn_drag">SERET</string>
+    <string name="btn_audio_off">AUDIO MATI</string>
+    <string name="btn_audio_on">AUDIO NYALA</string>
+    <string name="btn_out_both">KELUAR: LAPTOP+HP</string>
+    <string name="btn_out_phone">KELUAR: HP SAJA</string>
+    <string name="btn_touchpad">TOUCHPAD</string>
+    <string name="btn_screen">LAYAR</string>
+    <string name="btn_exit">KELUAR</string>
+    <string name="btn_keydeck">KEYDECK</string>
+    <string name="btn_layout">TATA LETAK</string>
+    <string name="btn_reset">ATUR ULANG</string>
+    <string name="btn_done">SELESAI</string>
+    <string name="settings_title">Pengaturan</string>
+    <string name="settings_sound">Bunyi klik</string>
+    <string name="settings_vibration">Getar</string>
+    <string name="settings_close">Tutup</string>
+</resources>

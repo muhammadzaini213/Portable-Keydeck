@@ -271,12 +271,13 @@ fn accept_loop(
                     continue;
                 };
                 let id = connections.next.fetch_add(1, Ordering::Relaxed);
-                let (services, conns) = (services.clone(), connections.clone());
+                let (services, conns, stop) =
+                    (services.clone(), connections.clone(), shutdown.clone());
                 let mut open = connections.open.lock().unwrap();
                 let handle = thread::Builder::new()
                     .name("keydeck-conn".into())
                     .spawn(move || {
-                        let _ = handle_connection(stream, peer, port, &services);
+                        let _ = handle_connection(stream, peer, port, &services, &stop);
                         conns.open.lock().unwrap().remove(&id);
                     });
                 if let Ok(handle) = handle {
@@ -390,13 +391,50 @@ fn send_bytes(
     out.flush()
 }
 
+/// Blocking reads that give up once the server stops. Closing a cloned
+/// socket does not wake a blocked read on every OS (Windows), so reads wake
+/// up every 200 ms to check the flag.
+struct StopRead {
+    stream: TcpStream,
+    stop: Arc<AtomicBool>,
+}
+
+impl Read for StopRead {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        loop {
+            match self.stream.read(buf) {
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                    ) =>
+                {
+                    if self.stop.load(Ordering::SeqCst) {
+                        return Err(io::Error::new(
+                            io::ErrorKind::ConnectionAborted,
+                            "server stopped",
+                        ));
+                    }
+                }
+                other => return other,
+            }
+        }
+    }
+}
+
 fn handle_connection(
     stream: TcpStream,
     peer: SocketAddr,
     port: u16,
     services: &Arc<Services>,
+    stop: &Arc<AtomicBool>,
 ) -> io::Result<()> {
-    let mut reader = BufReader::new(stream.try_clone()?);
+    let read_half = stream.try_clone()?;
+    read_half.set_read_timeout(Some(Duration::from_millis(200)))?;
+    let mut reader = BufReader::new(StopRead {
+        stream: read_half,
+        stop: stop.clone(),
+    });
     let mut writer = stream;
     loop {
         let Some(request) = read_request(&mut reader) else {
@@ -497,7 +535,7 @@ fn pair_page(port: u16) -> String {
 
 fn websocket(
     request: &Request,
-    mut reader: BufReader<TcpStream>,
+    mut reader: BufReader<StopRead>,
     mut writer: TcpStream,
     peer: SocketAddr,
     services: &Arc<Services>,

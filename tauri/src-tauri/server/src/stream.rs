@@ -81,20 +81,19 @@ impl ScreenStreamer {
                 display = Some(":0".into());
             }
         }
-        let mut screen = None;
-        let mut native_ok = false;
         #[cfg(target_os = "linux")]
-        if display.is_some() {
-            screen = xrandr_current_size();
-            let native = capture::x11_display_size(display.as_deref());
-            native_ok = native.is_some();
-            screen = screen.or(native);
-        }
+        let (mut screen, native_ok) = match display.as_deref() {
+            Some(name) => {
+                let native = capture::x11_display_size(Some(name));
+                (xrandr_current_size().or(native), native.is_some())
+            }
+            None => (None, false),
+        };
         #[cfg(not(target_os = "linux"))]
-        {
-            screen = capture::screen_size();
-            native_ok = cfg!(any(windows, target_os = "macos"));
-        }
+        let (mut screen, native_ok) = (
+            capture::screen_size(),
+            cfg!(any(windows, target_os = "macos")),
+        );
         let has_ffmpeg = which("ffmpeg").is_some();
         let mut error = None;
         let mut backend = None;

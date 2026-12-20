@@ -123,8 +123,13 @@ fn wait_stable(path: &PathBuf) -> String {
 #[test]
 fn replay_matches_python_server_events() {
     let dir = protocol_dir();
-    let messages = std::fs::read_to_string(dir.join("messages.jsonl")).unwrap();
-    let expected = std::fs::read_to_string(dir.join("expected-events.txt")).unwrap();
+    let messages = std::fs::read_to_string(dir.join("messages.jsonl"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    // Tolerate a CRLF checkout on Windows.
+    let expected = std::fs::read_to_string(dir.join("expected-events.txt"))
+        .unwrap()
+        .replace("\r\n", "\n");
     let log_path = std::env::temp_dir().join(format!("keydeck-events-{}.txt", std::process::id()));
 
     let port = free_port();
