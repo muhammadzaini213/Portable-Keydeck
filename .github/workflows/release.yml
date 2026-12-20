@@ -4,9 +4,9 @@ name: Build and release
 # Android APK and the Tauri receiver for Linux, Windows and macOS, then
 # publishes them together as one GitHub release. Pull requests only build.
 #
-#   vX.Y.Z tag   -> release "KeyDeck vX.Y.Z", marked latest; the apps get
+#   vX.Y.Z tag   -> release "vX.Y.Z", marked latest; the apps get
 #                   version X.Y.Z (Android versionCode MMmmpp)
-#   push to main -> release "KeyDeck v<conf version>-build.<run number>", also
+#   push to main -> release "v<conf version>+<run number>" (e.g. v0.1.0+5), also
 #                   marked latest
 #
 # Make a versioned release:  git tag v1.0.0 && git push origin v1.0.0
@@ -178,7 +178,7 @@ jobs:
             echo "name=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
           else
             version=$(python3 -c "import json; print(json.load(open('tauri/src-tauri/tauri.conf.json'))['version'])")
-            echo "name=v${version}-build.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+            echo "name=v${version}+${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/download-artifact@v8
@@ -196,7 +196,7 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.tag.outputs.name }}
-          name: KeyDeck ${{ steps.tag.outputs.name }}
+          name: ${{ steps.tag.outputs.name }}
           target_commitish: ${{ github.sha }}
           files: dist/*
           generate_release_notes: true

@@ -157,7 +157,7 @@ Server options: `--port`, `--bind`, `--no-qr`, `--dry-run`, `--no-bluetooth`, `-
 
 [`.github/workflows/release.yml`](.github/workflows/release.yml) builds everything and publishes one GitHub release:
 
-- **Push to `main`:** release `v<version>-build.<run>`, marked latest.
+- **Push to `main`:** release `v<version>+<run>` (for example `v0.1.0+5`), marked latest.
 - **Tag `vX.Y.Z`:** release `vX.Y.Z`, marked latest; the apps get version `X.Y.Z` (Android `versionCode` `MMmmpp`).
 - **Pull request:** build only.
 
