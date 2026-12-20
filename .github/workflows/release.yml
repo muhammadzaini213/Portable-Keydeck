@@ -1,13 +1,19 @@
 name: Build and release
 
-# Every push to main (or a v* tag, or a manual run) builds the Android APK and
-# the Tauri receiver for Linux, Windows and macOS, then publishes them together
-# as one GitHub release. Pull requests only build, they do not release.
+# Every push to main (or a manual run) and every semver tag vX.Y.Z builds the
+# Android APK and the Tauri receiver for Linux, Windows and macOS, then
+# publishes them together as one GitHub release. Pull requests only build.
+#
+#   vX.Y.Z tag   -> release "KeyDeck vX.Y.Z", marked latest; the apps get
+#                   version X.Y.Z (Android versionCode MMmmpp)
+#   push to main -> pre-release "KeyDeck v<conf version>-build.<run number>"
+#
+# Make a versioned release:  git tag v1.0.0 && git push origin v1.0.0
 
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
   pull_request:
   workflow_dispatch:
 
@@ -42,6 +48,11 @@ jobs:
         if: env.KEYSTORE_B64 != ''
         run: echo "$KEYSTORE_B64" | base64 -d > android/debug.keystore
 
+      - name: Apply version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: bash scripts/ci-set-version.sh "${GITHUB_REF_NAME#v}"
+
       - name: Build APK
         run: bash android/build.sh
 
@@ -74,6 +85,11 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      - name: Apply version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: bash scripts/ci-set-version.sh "${GITHUB_REF_NAME#v}"
 
       - name: Install Linux dependencies
         if: matrix.name == 'linux'
@@ -134,9 +150,11 @@ jobs:
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             echo "name=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
           else
             version=$(python3 -c "import json; print(json.load(open('tauri/src-tauri/tauri.conf.json'))['version'])")
             echo "name=v${version}-build.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/download-artifact@v4
@@ -155,4 +173,5 @@ jobs:
           target_commitish: ${{ github.sha }}
           files: dist/*
           generate_release_notes: true
-          make_latest: true
+          prerelease: ${{ steps.tag.outputs.prerelease }}
+          make_latest: ${{ steps.tag.outputs.prerelease == 'false' }}
