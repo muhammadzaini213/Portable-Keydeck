@@ -72,7 +72,7 @@ fn with_server<T>(
 #[tauri::command]
 fn get_status(state: State<'_, ServerState>, port: u16) -> Result<String, String> {
     let _ = port;
-    with_server(&state, Server::status_json)
+    with_server(&state, Server::receiver_status_json)
 }
 
 /// Pairing QR code as an SVG data URL.

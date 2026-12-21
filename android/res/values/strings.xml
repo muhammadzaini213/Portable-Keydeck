@@ -5,13 +5,14 @@
     <string name="camera_denied">Camera permission denied - enter the URL below</string>
     <string name="camera_unavailable">Camera unavailable: %1$s</string>
     <string name="camera_error">%1$s\nEnter the server URL below.</string>
-    <string name="invalid_qr">Not a valid KeyDeck URL - scan again</string>
-    <string name="url_hint">or enter URL: http://192.168.x.x:8090</string>
+    <string name="invalid_qr">Not a valid KeyDeck pairing URL - scan the PC QR code again</string>
+    <string name="url_hint">or paste URL with token: http://192.168.x.x:8090/?t=…</string>
     <string name="connect">Connect</string>
     <string name="enter_valid_url">Enter a valid URL</string>
     <string name="status_connecting">connecting…</string>
     <string name="status_connected">connected</string>
     <string name="status_retrying">disconnected · retrying…</string>
+    <string name="pairing_rejected">Pairing token rejected - scan the QR code again</string>
     <string name="stream_disconnected">disconnected</string>
     <string name="stream_starting">PC screen · starting…</string>
     <string name="stream_waiting">PC screen · waiting…</string>

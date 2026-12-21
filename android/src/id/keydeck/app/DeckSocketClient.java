@@ -42,16 +42,16 @@ final class DeckSocketClient implements DeckTransport {
         this.listener = listener;
     }
 
-    void connect(final String host, final int port) {
+    void connect(final String host, final int port, final String token) {
         close();
         running = true;
         silentClose = false;
-        Thread thread = new Thread(() -> runLoop(host, port), "keydeck-socket");
+        Thread thread = new Thread(() -> runLoop(host, port, token), "keydeck-socket");
         thread.setDaemon(true);
         thread.start();
     }
 
-    private void runLoop(String host, int port) {
+    private void runLoop(String host, int port, String token) {
         String reason = "closed";
         try {
             Socket sock = new Socket();
@@ -65,7 +65,7 @@ final class DeckSocketClient implements DeckTransport {
             random.nextBytes(keyBytes);
             String key = Base64.encodeToString(keyBytes, Base64.NO_WRAP);
 
-            String request = "GET /ws HTTP/1.1\r\n"
+            String request = "GET /ws?t=" + token + " HTTP/1.1\r\n"
                     + "Host: " + host + ":" + port + "\r\n"
                     + "Upgrade: websocket\r\n"
                     + "Connection: Upgrade\r\n"
@@ -77,7 +77,9 @@ final class DeckSocketClient implements DeckTransport {
 
             String headers = readHeaders(in);
             if (!headers.startsWith("HTTP/1.1 101")) {
-                reason = "handshake rejected";
+                reason = headers.startsWith("HTTP/1.1 401")
+                        ? "pairing rejected"
+                        : "handshake rejected";
                 throw new IOException(reason);
             }
 

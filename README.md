@@ -10,7 +10,7 @@
 [![Android](https://img.shields.io/badge/Android-2d2d2d?style=for-the-badge&logo=android&logoColor=fed001)](#)
 [![Rust](https://img.shields.io/badge/Rust-2d2d2d?style=for-the-badge&logo=rust&logoColor=fed001)](#)
 [![Tauri](https://img.shields.io/badge/Tauri-2d2d2d?style=for-the-badge&logo=tauri&logoColor=fed001)](#)
-[![License](https://img.shields.io/badge/License-MIT-fed001?style=for-the-badge&logo=opensourceinitiative&logoColor=1a1a00)](LICENSE)
+[![License](https://img.shields.io/badge/License-GPL--3.0--or--later-fed001?style=for-the-badge&logo=opensourceinitiative&logoColor=1a1a00)](LICENSE)
 
 ## Preview
 
@@ -36,6 +36,8 @@
 
 **Desktop receiver:** one installer per platform with the server built in (Rust, in the same process) — no Python, no terminal. The window starts the server and shows the pairing QR code, URL, stream status, and log.
 
+**Pairing safety:** every receiver start generates a random 128-bit pairing token and puts it in the QR code and URL. Only a phone with that token can open `/ws`; other devices on the network get HTTP 401. The pairing page and QR are served to the PC only, `/status` never exposes the token, and restarting the receiver changes it — scan again.
+
 ## Download
 
 Get the latest build from [**GitHub Releases**](https://github.com/muhammadzaini213/Portable-Keydeck/releases/latest):
@@ -54,8 +56,8 @@ Get the latest build from [**GitHub Releases**](https://github.com/muhammadzaini
 ## Getting started
 
 1. Install the receiver on the PC and `KeyDeck.apk` on the phone.
-2. Open **KeyDeck** on the PC and press **Start receiver**; the window shows a QR code.
-3. Open KeyDeck on the phone and scan the QR code (or type the URL shown under it).
+2. Open **KeyDeck** on the PC and press **Start receiver**; the window shows a QR code with the current pairing token.
+3. Open KeyDeck on the phone and scan the QR code (or paste the full URL with the `?t=` token shown under it).
 
 The phone and the PC must be on the same Wi-Fi network (USB tethering works too).
 
@@ -96,7 +98,7 @@ The phone and the PC must be on the same Wi-Fi network (USB tethering works too)
 
 ## Protocol
 
-WebSocket text frames on `/ws`, one JSON message per frame.
+WebSocket text frames on `/ws?t=<token>`, one JSON message per frame. The token is the 32-character hex value in the pairing URL (`http://host:8090/?t=<token>`); it changes every time the receiver starts. Requests without the current token get HTTP 401 before the upgrade. `/status` reports the base URL without the token, and the pairing page (`/`, `/pair`, `/qr.png`) answers loopback requests only.
 
 | Type | Content | Fields |
 | --- | --- | --- |
@@ -149,7 +151,7 @@ cargo test -p keydeck-server
 cargo run -p keydeck-server -- --dry-run      # no input devices
 ```
 
-The server is a Rust library (`tauri/src-tauri/server`) that the receiver runs in-process. The headless `keydeck-server` binary is for development and tests only and takes `--port`, `--bind`, `--no-qr`, `--dry-run`, `--event-log FILE` and `--exit-on-stdin-close`. Status JSON is at `http://127.0.0.1:8090/status`, the pairing page at `/pair`.
+The server is a Rust library (`tauri/src-tauri/server`) that the receiver runs in-process. The headless `keydeck-server` binary is for development and tests only and takes `--port`, `--bind`, `--no-qr`, `--dry-run`, `--event-log FILE` and `--exit-on-stdin-close`. Status JSON is at `http://127.0.0.1:8090/status` (no token), and the pairing page with the token QR is at `/pair` on localhost only.
 
 `tests/protocol/` replays a message sequence against the server and compares the input events with the ones the original Python server produced (`expected-events.txt`); `parity.py` re-runs that comparison live against the old `server.py` from git history.
 
@@ -202,7 +204,7 @@ Portable-Keydeck/
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+GPL-3.0-or-later — see [LICENSE](LICENSE).
 
 ## Privacy
 
