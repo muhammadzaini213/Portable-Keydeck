@@ -42,14 +42,14 @@ fn http_get(port: u16, path: &str) -> String {
 struct Ws(TcpStream);
 
 impl Ws {
-    fn connect(port: u16) -> Ws {
+    fn connect(port: u16, token: &str) -> Ws {
         let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
         write!(
             stream,
-            "GET /ws HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+            "GET /ws?t={token} HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
              Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
         )
         .unwrap();
@@ -139,10 +139,13 @@ fn replay_matches_python_server_events() {
     config.dry_run = true;
     config.event_log = Some(log_path.clone());
     let mut server = Server::start(config).expect("server starts");
+    let token = server.token().to_string();
+    assert_eq!(token.len(), 32, "pairing token is 128-bit hex");
 
     let status = http_get(port, "/status");
     assert!(status.starts_with("HTTP/1.1 200"), "{status}");
     let body = status.split("\r\n\r\n").nth(1).unwrap();
+    assert!(!body.contains(&token), "/status must not leak the pairing token");
     let json: serde_json::Value = serde_json::from_str(body).unwrap();
     let keys: Vec<&str> = json
         .as_object()
@@ -167,16 +170,18 @@ fn replay_matches_python_server_events() {
         )),
         "{body}"
     );
-    assert!(http_get(port, "/pair").contains("/qr.png?ts="));
+    let pair = http_get(port, "/pair");
+    assert!(pair.contains("/qr.png?ts="));
+    assert!(pair.contains(&format!("?t={token}")), "{pair}");
     assert!(http_get(port, "/qr.png").contains("image/png"));
     assert!(http_get(port, "/nope").starts_with("HTTP/1.1 404"));
 
-    let mut ws = Ws::connect(port);
+    let mut ws = Ws::connect(port, &token);
     for line in messages.lines().filter(|l| !l.trim().is_empty()) {
         if line == "#reconnect" {
             ws.close();
             wait_stable(&log_path);
-            ws = Ws::connect(port);
+            ws = Ws::connect(port, &token);
             continue;
         }
         ws.send(0x1, line.as_bytes());
@@ -203,7 +208,8 @@ fn stop_closes_open_connections() {
     config.bind = "127.0.0.1".into();
     config.dry_run = true;
     let mut server = Server::start(config).expect("server starts");
-    let mut ws = Ws::connect(port);
+    let token = server.token().to_string();
+    let mut ws = Ws::connect(port, &token);
     ws.send(0x1, br#"{"t":"k","c":30,"d":1}"#);
     let started = Instant::now();
     server.stop();
@@ -217,4 +223,41 @@ fn stop_closes_open_connections() {
         matches!(ws.0.read(&mut buf), Ok(0) | Err(_)),
         "connection still open after stop"
     );
+}
+
+fn ws_rejection(port: u16, target: &str) -> String {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    write!(
+        stream,
+        "GET {target} HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+    )
+    .unwrap();
+    let mut response = String::new();
+    let _ = stream.read_to_string(&mut response);
+    response
+}
+
+#[test]
+fn websocket_rejects_missing_or_wrong_pairing_token() {
+    let port = free_port();
+    let quiet: Logger = Arc::new(|_| {});
+    let mut config = Config::new(port, quiet);
+    config.bind = "127.0.0.1".into();
+    config.dry_run = true;
+    let mut server = Server::start(config).expect("server starts");
+    let token = server.token().to_string();
+
+    for target in ["/ws", "/ws?t=", "/ws?t=wrong", "/ws?t=00000000000000000000000000000000"] {
+        let response = ws_rejection(port, target);
+        assert!(response.starts_with("HTTP/1.1 401"), "{target}: {response}");
+        assert!(!response.contains("101 Switching Protocols"), "{response}");
+    }
+
+    let ws = Ws::connect(port, &token);
+    ws.close();
+    server.stop();
 }

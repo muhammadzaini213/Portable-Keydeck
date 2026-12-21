@@ -60,4 +60,4 @@ Every merge into `main` publishes a release automatically, so `main` must always
 
 ## License
 
-By contributing, you agree that your contributions are licensed under the [MIT License](LICENSE).
+By contributing, you agree that your contributions are licensed under the [GPL-3.0-or-later](LICENSE).

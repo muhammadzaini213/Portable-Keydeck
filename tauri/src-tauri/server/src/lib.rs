@@ -5,9 +5,9 @@
 //!
 //! HTTP on one port (8090 by default):
 //!
-//! * `/ws` - WebSocket, one JSON message per text frame (see the README protocol table)
-//! * `/status` - JSON status
-//! * `/`, `/pair` - pairing page with a QR code (`/qr.png`)
+//! * `/ws?t=TOKEN` - WebSocket, one JSON message per text frame (see the README protocol table)
+//! * `/status` - JSON status without the pairing token
+//! * `/`, `/pair` - pairing page with a QR code (`/qr.png`), loopback only
 
 pub mod audio;
 pub mod capture;
@@ -48,6 +48,8 @@ pub struct Config {
     pub dry_run: bool,
     /// Write the uinput events to this file instead of real devices.
     pub event_log: Option<PathBuf>,
+    /// Pairing token; a random one is generated on start when `None`.
+    pub token: Option<String>,
     pub log: Logger,
 }
 
@@ -58,9 +60,21 @@ impl Config {
             bind: "0.0.0.0".into(),
             dry_run: false,
             event_log: None,
+            token: None,
             log,
         }
     }
+}
+
+fn generate_token() -> Result<String, String> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|e| format!("cannot generate pairing token: {e}"))?;
+    let mut token = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        use std::fmt::Write as _;
+        let _ = write!(token, "{byte:02x}");
+    }
+    Ok(token)
 }
 
 /// Everything a connection needs.
@@ -83,6 +97,7 @@ pub struct Server {
     services: Arc<Services>,
     port: u16,
     bind: String,
+    token: String,
     shutdown: Arc<AtomicBool>,
     accept: Option<JoinHandle<()>>,
     connections: Arc<Connections>,
@@ -102,6 +117,12 @@ impl Server {
             .map(|a| a.port())
             .unwrap_or(config.port);
         listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+
+        let token = match config.token.clone() {
+            Some(token) if !token.is_empty() => token,
+            _ => generate_token()?,
+        };
+        let accept_token = Arc::new(token.clone());
 
         let deck = Deck::open(config.dry_run, config.event_log.as_deref(), log.clone())?;
         let streamer = Arc::new(ScreenStreamer::detect(log.clone()));
@@ -132,13 +153,23 @@ impl Server {
                 (services.clone(), shutdown.clone(), connections.clone());
             thread::Builder::new()
                 .name("keydeck-accept".into())
-                .spawn(move || accept_loop(listener, port, services, shutdown, connections))
+                .spawn(move || {
+                    accept_loop(
+                        listener,
+                        port,
+                        services,
+                        shutdown,
+                        connections,
+                        accept_token,
+                    )
+                })
                 .map_err(|e| e.to_string())?
         };
         let server = Server {
             services,
             port,
             bind: config.bind,
+            token,
             shutdown,
             accept: Some(accept),
             connections,
@@ -154,12 +185,27 @@ impl Server {
         self.port
     }
 
-    pub fn pairing_url(&self) -> String {
-        net::preferred_pair_url(self.port)
+    pub fn token(&self) -> &str {
+        &self.token
     }
 
+    /// LAN URL with the pairing token, as encoded in the QR code.
+    pub fn pairing_url(&self) -> String {
+        net::pair_url_with_token(self.port, &self.token)
+    }
+
+    /// Status JSON for the local `/status` endpoint (never carries the token).
     pub fn status_json(&self) -> String {
-        status_json(&self.services, self.port)
+        status_json(
+            &self.services,
+            self.port,
+            &net::preferred_pair_url(self.port),
+        )
+    }
+
+    /// Status JSON for the receiver window, whose pairing URL includes the token.
+    pub fn receiver_status_json(&self) -> String {
+        status_json(&self.services, self.port, &self.pairing_url())
     }
 
     fn banner(&self) -> Vec<String> {
@@ -242,12 +288,12 @@ impl Drop for Server {
     }
 }
 
-fn status_json(s: &Services, port: u16) -> String {
+fn status_json(s: &Services, port: u16, pairing_url: &str) -> String {
     let gamepad = cfg!(target_os = "linux").then_some(input::GAMEPAD_NAME);
     format!(
         "{{\"app\": \"keydeck\", \"port\": {port}, \"pairing_url\": {}, \"gamepad\": {}, \
          \"screen_stream\": {}, \"audio_stream\": {}, \"display\": {}}}",
-        py_json_str(&net::preferred_pair_url(port)),
+        py_json_str(pairing_url),
         py_json_opt(gamepad),
         py_json_str(&s.streamer.describe()),
         py_json_str(&s.audio.describe()),
@@ -261,6 +307,7 @@ fn accept_loop(
     services: Arc<Services>,
     shutdown: Arc<AtomicBool>,
     connections: Arc<Connections>,
+    token: Arc<String>,
 ) {
     while !shutdown.load(Ordering::SeqCst) {
         match listener.accept() {
@@ -271,13 +318,17 @@ fn accept_loop(
                     continue;
                 };
                 let id = connections.next.fetch_add(1, Ordering::Relaxed);
-                let (services, conns, stop) =
-                    (services.clone(), connections.clone(), shutdown.clone());
+                let (services, conns, stop, token) = (
+                    services.clone(),
+                    connections.clone(),
+                    shutdown.clone(),
+                    token.clone(),
+                );
                 let mut open = connections.open.lock().unwrap();
                 let handle = thread::Builder::new()
                     .name("keydeck-conn".into())
                     .spawn(move || {
-                        let _ = handle_connection(stream, peer, port, &services, &stop);
+                        let _ = handle_connection(stream, peer, port, &services, &stop, &token);
                         conns.open.lock().unwrap().remove(&id);
                     });
                 if let Ok(handle) = handle {
@@ -371,6 +422,8 @@ fn send_bytes(
         200 => "OK",
         204 => "No Content",
         400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
         404 => "Not Found",
         501 => "Not Implemented",
         503 => "Service Unavailable",
@@ -422,12 +475,37 @@ impl Read for StopRead {
     }
 }
 
+fn query_param<'a>(target: &'a str, name: &str) -> Option<&'a str> {
+    let (_, query) = target.split_once('?')?;
+    for part in query.split('&') {
+        if let Some((key, value)) = part.split_once('=') {
+            if key == name {
+                return Some(value);
+            }
+        }
+    }
+    None
+}
+
+fn token_matches(supplied: &str, expected: &str) -> bool {
+    let (a, b) = (supplied.as_bytes(), expected.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
 fn handle_connection(
     stream: TcpStream,
     peer: SocketAddr,
     port: u16,
     services: &Arc<Services>,
     stop: &Arc<AtomicBool>,
+    token: &str,
 ) -> io::Result<()> {
     let read_half = stream.try_clone()?;
     read_half.set_read_timeout(Some(Duration::from_millis(200)))?;
@@ -452,22 +530,30 @@ fn handle_connection(
             return Ok(());
         }
         let path = request.path.split('?').next().unwrap_or("");
+        let local = peer.ip().is_loopback();
         match path {
-            "/" | "/index.html" | "/pair" => send_bytes(
+            "/" | "/index.html" | "/pair" if local => send_bytes(
                 &mut writer,
                 200,
                 "text/html; charset=utf-8",
-                pair_page(port).as_bytes(),
+                pair_page(port, token).as_bytes(),
+                keep_alive,
+            )?,
+            "/" | "/index.html" | "/pair" => send_bytes(
+                &mut writer,
+                403,
+                "text/plain; charset=utf-8",
+                b"pairing page is available on the PC only",
                 keep_alive,
             )?,
             "/status" => send_bytes(
                 &mut writer,
                 200,
                 "application/json; charset=utf-8",
-                status_json(services, port).as_bytes(),
+                status_json(services, port, &net::preferred_pair_url(port)).as_bytes(),
                 keep_alive,
             )?,
-            "/qr.png" => match qr::png(&net::preferred_pair_url(port)) {
+            "/qr.png" if local => match qr::png(&net::pair_url_with_token(port, token)) {
                 Some(png) => send_bytes(&mut writer, 200, "image/png", &png, keep_alive)?,
                 None => send_bytes(
                     &mut writer,
@@ -477,8 +563,32 @@ fn handle_connection(
                     keep_alive,
                 )?,
             },
+            "/qr.png" => send_bytes(
+                &mut writer,
+                403,
+                "text/plain; charset=utf-8",
+                b"pairing QR is available on the PC only",
+                keep_alive,
+            )?,
             "/favicon.ico" => send_bytes(&mut writer, 204, "image/x-icon", b"", keep_alive)?,
-            "/ws" => return websocket(&request, reader, writer, peer, services),
+            "/ws" => {
+                let supplied = query_param(&request.path, "t").unwrap_or("");
+                if !token_matches(supplied, token) {
+                    (services.log)(&format!(
+                        "[ws] rejected client from {} (bad pairing token)",
+                        peer.ip()
+                    ));
+                    send_bytes(
+                        &mut writer,
+                        401,
+                        "text/plain; charset=utf-8",
+                        b"pairing token required",
+                        false,
+                    )?;
+                    return Ok(());
+                }
+                return websocket(&request, reader, writer, peer, services);
+            }
             _ => send_bytes(
                 &mut writer,
                 404,
@@ -493,8 +603,8 @@ fn handle_connection(
     }
 }
 
-fn pair_page(port: u16) -> String {
-    let url = net::preferred_pair_url(port);
+fn pair_page(port: u16, token: &str) -> String {
+    let url = net::pair_url_with_token(port, token);
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())

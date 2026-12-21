@@ -6,6 +6,9 @@ Replays messages.jsonl over WebSocket against both servers and compares
     Linux uinput code writing to a log instead of /dev/uinput; the Rust
     server runs with --event-log), and
   * the /status JSON, minus the Bluetooth fields the Rust server dropped.
+The Rust server requires its per-start pairing token on /ws; the old Python
+server has no auth, so the token is read from the Rust /pair page and only
+added to the Rust WebSocket URL.
 
 The Python server is no longer in the tree; CI takes it from git history:
 
@@ -88,11 +91,12 @@ def wait_status(port, proc, seconds=30):
 
 
 class WsClient:
-    def __init__(self, port):
+    def __init__(self, port, token=None):
         self.sock = socket.create_connection(("127.0.0.1", port), timeout=5)
         key = base64.b64encode(os.urandom(16)).decode()
+        path = f"/ws?t={token}" if token else "/ws"
         self.sock.sendall(
-            f"GET /ws HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\n"
+            f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\n"
             f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n"
             "Sec-WebSocket-Version: 13\r\n\r\n".encode())
         head = b""
@@ -140,15 +144,23 @@ def wait_stable(path, quiet=0.5, seconds=10):
         time.sleep(0.05)
 
 
-def replay(port, log_path):
+def pairing_token(port):
+    """The Rust server puts its per-start token in the loopback pairing page."""
+    page = http_get(port, "/pair")
+    match = re.search(r"\?t=([0-9a-f]{32})", page)
+    if not match:
+        sys.exit(f"FAIL: no pairing token in /pair: {page[:200]!r}")
+    return match.group(1)
+
+def replay(port, log_path, token=None):
     with open(os.path.join(HERE, "messages.jsonl"), encoding="utf-8") as f:
         lines = [line.rstrip("\n") for line in f if line.strip()]
-    client = WsClient(port)
+    client = WsClient(port, token)
     for line in lines:
         if line == "#reconnect":
             client.close()
             wait_stable(log_path)
-            client = WsClient(port)
+            client = WsClient(port, token)
             continue
         client.send(line)
     # Ping must be answered and must not change anything.
@@ -167,12 +179,13 @@ def normalize_status(text, port):
     return json.dumps(status).replace(str(port), "<port>")
 
 
-def run_server(cmd, log_path, port):
+def run_server(cmd, log_path, port, token_required=False):
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT)
     try:
         status = wait_status(port, proc)
-        events = replay(port, log_path)
+        token = pairing_token(port) if token_required else None
+        events = replay(port, log_path, token)
     finally:
         try:
             proc.stdin.close()
@@ -204,7 +217,8 @@ def main():
     rs_port = free_port()
     rs_status, rs_events, rs_out = run_server(
         [args.rust_server, "--dry-run", "--no-qr", "--port", str(rs_port),
-         "--event-log", rs_log, "--exit-on-stdin-close"], rs_log, rs_port)
+         "--event-log", rs_log, "--exit-on-stdin-close"], rs_log, rs_port,
+        token_required=True)
 
     failed = False
     py_norm = normalize_status(py_status, py_port)

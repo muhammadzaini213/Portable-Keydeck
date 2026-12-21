@@ -31,9 +31,9 @@ You should get a first reply within 7 days. Once the issue is confirmed, a fix g
 
 Keep these in mind when deciding whether something is a vulnerability:
 
-- **KeyDeck controls the PC.** Anything that connects to the receiver can type, click and read the screen. The server listens on the local network (port 8090) and **has no authentication yet**. Only run the receiver on networks you trust, and stop it when you are not using it.
-- **Traffic is not encrypted.** Input, screen frames and audio go over plain WebSocket.
+- **KeyDeck controls the PC.** Anything that connects with the pairing token can type, click and read the screen. Each receiver start generates a random 128-bit token and puts it only in the pairing QR code and URL; `/ws` requires it and rejects missing or wrong tokens with HTTP 401. The pairing page and QR (`/`, `/pair`, `/qr.png`) answer loopback requests only, and `/status` never includes the token. Restarting the receiver rotates the token, so scan again after a restart. Stop the receiver when you are not using it.
+- **Traffic is not encrypted.** Input, screen frames, audio and the pairing token in the URL go over plain HTTP/WebSocket on the local network. Someone who can sniff the network or read the token can still connect; use a network you trust and do not expose port 8090 to the internet.
 - **Linux input** goes through `/dev/uinput`; the user running the receiver needs write access to it.
 - **Builds are not code-signed** yet. Download installers and the APK only from this repository's Releases page.
 
-Reports that get around these limits (for example, controlling a PC from outside its local network, or running code on the PC or phone through the protocol) are in scope. The limits themselves, such as the missing pairing authentication, are known and tracked as features.
+Reports that get around these limits (for example, controlling a PC from outside its local network, bypassing or guessing the pairing token, leaking it through `/status` or the pairing page to non-loopback clients, or running code on the PC or phone through the protocol) are in scope. The limits themselves, such as unencrypted traffic and unsigned builds, are known.

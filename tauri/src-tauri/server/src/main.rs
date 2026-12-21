@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use keydeck_server::{net, qr, Config, Logger, Server, DEFAULT_PORT};
+use keydeck_server::{qr, Config, Logger, Server, DEFAULT_PORT};
 
 const USAGE: &str = "usage: keydeck-server [--port PORT] [--bind ADDR] [--no-qr] [--dry-run]
                       [--event-log FILE] [--exit-on-stdin-close]
@@ -72,7 +72,6 @@ fn main() {
         libc::signal(libc::SIGTERM, on_signal as *const () as libc::sighandler_t);
     }
 
-    let port = config.port;
     let mut server = match Server::start(config) {
         Ok(server) => server,
         Err(error) => {
@@ -83,7 +82,7 @@ fn main() {
     println!(" Press Ctrl+C to stop.");
 
     if !no_qr && std::io::stdout().is_terminal() {
-        if let Some(code) = qr::terminal(&net::preferred_pair_url(port)) {
+        if let Some(code) = qr::terminal(&server.pairing_url()) {
             println!("\nScan this QR code with the KeyDeck Android app:\n");
             println!("{code}\n");
         }

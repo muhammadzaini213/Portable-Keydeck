@@ -71,6 +71,11 @@ pub fn preferred_pair_url(port: u16) -> String {
     pair_url_from(detect_ipv4_addresses(), port)
 }
 
+/// Preferred pairing URL with the token query the phone must present.
+pub fn pair_url_with_token(port: u16, token: &str) -> String {
+    format!("{}?t={token}", preferred_pair_url(port))
+}
+
 pub fn pair_url_from(mut addresses: Vec<(String, String)>, port: u16) -> String {
     if addresses.is_empty() {
         return format!("http://127.0.0.1:{port}/");
@@ -110,5 +115,12 @@ mod tests {
             "http://192.168.1.5:1/"
         );
         assert_eq!(pair_url_from(vec![], 8090), "http://127.0.0.1:8090/");
+    }
+
+    #[test]
+    fn token_is_added_to_the_preferred_url() {
+        let url = pair_url_with_token(8090, "0123456789abcdef0123456789abcdef");
+        assert!(url.ends_with("/?t=0123456789abcdef0123456789abcdef"), "{url}");
+        assert!(url.starts_with("http://"), "{url}");
     }
 }

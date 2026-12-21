@@ -4,13 +4,14 @@
     <string name="camera_denied">Izin kamera ditolak - masukkan URL di bawah</string>
     <string name="camera_unavailable">Kamera tidak tersedia: %1$s</string>
     <string name="camera_error">%1$s\nMasukkan URL server di bawah.</string>
-    <string name="invalid_qr">Bukan URL KeyDeck yang valid - pindai lagi</string>
-    <string name="url_hint">atau masukkan URL: http://192.168.x.x:8090</string>
+    <string name="invalid_qr">Bukan URL pairing KeyDeck yang valid - pindai ulang kode QR di PC</string>
+    <string name="url_hint">atau tempel URL dengan token: http://192.168.x.x:8090/?t=…</string>
     <string name="connect">Hubungkan</string>
     <string name="enter_valid_url">Masukkan URL yang valid</string>
     <string name="status_connecting">menghubungkan…</string>
     <string name="status_connected">terhubung</string>
     <string name="status_retrying">terputus · mencoba lagi…</string>
+    <string name="pairing_rejected">Token pairing ditolak - pindai ulang kode QR</string>
     <string name="stream_disconnected">terputus</string>
     <string name="stream_starting">layar PC · memulai…</string>
     <string name="stream_waiting">layar PC · menunggu…</string>

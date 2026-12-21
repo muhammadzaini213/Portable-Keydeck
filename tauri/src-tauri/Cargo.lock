@@ -1511,7 +1511,7 @@ dependencies = [
 
 [[package]]
 name = "keydeck"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
  "keydeck-server",
@@ -1522,9 +1522,10 @@ dependencies = [
 
 [[package]]
 name = "keydeck-server"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
+ "getrandom 0.3.4",
  "jpeg-encoder",
  "libc",
  "qrcode",

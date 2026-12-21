@@ -54,6 +54,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -187,6 +188,24 @@ public class MainActivity extends Activity
     private boolean skipNextResumeConnect = false;
     private String lastHost = null;
     private int lastPort = DEFAULT_PORT;
+    private String lastToken = null;
+
+    /** Validated server address from a pairing URL or QR code. */
+    private static final class ServerAddress {
+        final String host;
+        final int port;
+        final String token;
+
+        ServerAddress(String host, int port, String token) {
+            this.host = host;
+            this.port = port;
+            this.token = token;
+        }
+
+        String url() {
+            return "http://" + host + ":" + port + "/?t=" + token;
+        }
+    }
 
     private float sensitivity = 1.6f;
     private boolean dragOn = false;
@@ -200,8 +219,8 @@ public class MainActivity extends Activity
 
     private final Runnable reconnectRunnable = () -> {
         if (!deckVisible) return;
-        if (lastHost != null) {
-            connectSocket(lastHost, lastPort);
+        if (lastHost != null && lastToken != null) {
+            connectSocket(lastHost, lastPort, lastToken);
         }
     };
 
@@ -290,7 +309,7 @@ public class MainActivity extends Activity
         if (intent == null) return;
         String url = intent.getStringExtra("url");
         if (url == null || url.trim().isEmpty()) return;
-        String address = parseServerAddress(url);
+        ServerAddress address = parseServerAddress(url);
         if (address == null) return;
         connectToAddress(address);
     }
@@ -999,7 +1018,7 @@ public class MainActivity extends Activity
     // ------------------------------------------------------------------
     @Override
     public void onQrScanned(String text) {
-        String address = parseServerAddress(text);
+        ServerAddress address = parseServerAddress(text);
         if (address == null) {
             scannerStatus.setText(getString(R.string.invalid_qr));
             scannerView.stop();
@@ -1396,8 +1415,16 @@ public class MainActivity extends Activity
     // ------------------------------------------------------------------
     // URL parsing + connection
     // ------------------------------------------------------------------
-    /** Returns "host:port" for a server URL, or null when invalid. */
-    private String parseServerAddress(String raw) {
+    /** Parses the 128-bit hex pairing token; null when missing or malformed. */
+    private static String parsePairingToken(Uri uri) {
+        String token = uri.getQueryParameter("t");
+        if (token == null) return null;
+        token = token.trim().toLowerCase(Locale.US);
+        return token.matches("[0-9a-f]{32}") ? token : null;
+    }
+
+    /** Returns the server address for a pairing URL, or null when invalid. */
+    private ServerAddress parseServerAddress(String raw) {
         if (raw == null) return null;
         String value = raw.trim();
         if (value.isEmpty()) return null;
@@ -1416,7 +1443,9 @@ public class MainActivity extends Activity
                 }
                 if (host == null || host.isEmpty()) return null;
                 if (port <= 0) port = DEFAULT_PORT;
-                return host + ":" + port;
+                String token = parsePairingToken(uri);
+                if (token == null) return null;
+                return new ServerAddress(host, port, token);
             } catch (Exception exc) {
                 return null;
             }
@@ -1435,14 +1464,16 @@ public class MainActivity extends Activity
             }
             int port = uri.getPort();
             if (port <= 0) port = DEFAULT_PORT;
-            return host + ":" + port;
+            String token = parsePairingToken(uri);
+            if (token == null) return null;
+            return new ServerAddress(host, port, token);
         } catch (Exception exc) {
             return null;
         }
     }
 
     private void connectManual() {
-        String address = parseServerAddress(urlInput.getText().toString());
+        ServerAddress address = parseServerAddress(urlInput.getText().toString());
         if (address == null) {
             Toast.makeText(this, R.string.enter_valid_url, Toast.LENGTH_SHORT).show();
             return;
@@ -1450,17 +1481,15 @@ public class MainActivity extends Activity
         connectToAddress(address);
     }
 
-    private void connectToAddress(String address) {
-        int separator = address.lastIndexOf(':');
-        String host = separator > 0 ? address.substring(0, separator) : address;
-        int port = separator > 0 ? Integer.parseInt(address.substring(separator + 1)) : DEFAULT_PORT;
-        lastHost = host;
-        lastPort = port;
+    private void connectToAddress(ServerAddress address) {
+        lastHost = address.host;
+        lastPort = address.port;
+        lastToken = address.token;
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                .putString(PREF_SERVER, address).apply();
+                .putString(PREF_SERVER, address.url()).apply();
         showDeck();
         if (streamView != null) streamView.setHint(getString(R.string.status_connecting));
-        connectSocket(host, port);
+        connectSocket(address.host, address.port, address.token);
     }
 
     @Override
@@ -1490,6 +1519,17 @@ public class MainActivity extends Activity
     public void onSocketClosed(String reason) {
         mainHandler.post(() -> {
             if (!deckVisible) return;
+            if ("pairing rejected".equals(reason)) {
+                releaseAllHeld();
+                frameBusy.set(false);
+                stopAudio();
+                lastHost = null;
+                lastToken = null;
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(PREF_SERVER).apply();
+                Toast.makeText(this, R.string.pairing_rejected, Toast.LENGTH_LONG).show();
+                showScanner();
+                return;
+            }
             setStatus(getString(R.string.status_retrying), COLOR_BAD);
             releaseAllHeld();
             frameBusy.set(false);
@@ -1652,14 +1692,14 @@ public class MainActivity extends Activity
         if (old != null) old.shutdown();
     }
 
-    private void connectSocket(final String host, final int port) {
+    private void connectSocket(final String host, final int port, final String token) {
         mainHandler.removeCallbacks(reconnectRunnable);
         skipNextResumeConnect = true;
         shutdownClient();
         DeckSocketClient socketClient = new DeckSocketClient(new DeckBridge(this));
         client = socketClient;
         setStatus(getString(R.string.status_connecting), COLOR_WARN);
-        socketClient.connect(host, port);
+        socketClient.connect(host, port, token);
     }
 
     // ------------------------------------------------------------------
@@ -1829,7 +1869,7 @@ public class MainActivity extends Activity
         super.onResume();
         applyImmersive();
         if (deckVisible) {
-            if (lastHost != null) {
+            if (lastHost != null && lastToken != null) {
                 if (skipNextResumeConnect) {
                     skipNextResumeConnect = false;
                 } else {
@@ -1840,8 +1880,9 @@ public class MainActivity extends Activity
             autoTried = true;
             SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
             String saved = prefs.getString(PREF_SERVER, null);
-            if (saved != null && parseServerAddress(saved) != null) {
-                connectToAddress(parseServerAddress(saved));
+            ServerAddress savedAddress = parseServerAddress(saved);
+            if (savedAddress != null) {
+                connectToAddress(savedAddress);
             } else {
                 startScannerIfPossible();
             }
