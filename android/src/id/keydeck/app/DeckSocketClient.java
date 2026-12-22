@@ -22,6 +22,11 @@ final class DeckSocketClient implements DeckTransport {
 
     private static final int CONNECT_TIMEOUT_MS = 3000;
 
+    /** Close reason: the receiver does not know this pairing token. */
+    static final String REASON_PAIRING_REJECTED = "pairing rejected";
+    /** Close reason: another phone is connected to the receiver. */
+    static final String REASON_BUSY = "receiver busy";
+
     private final Listener listener;
     private final SecureRandom random = new SecureRandom();
     private final Object writeLock = new Object();
@@ -77,9 +82,13 @@ final class DeckSocketClient implements DeckTransport {
 
             String headers = readHeaders(in);
             if (!headers.startsWith("HTTP/1.1 101")) {
-                reason = headers.startsWith("HTTP/1.1 401")
-                        ? "pairing rejected"
-                        : "handshake rejected";
+                if (headers.startsWith("HTTP/1.1 401")) {
+                    reason = REASON_PAIRING_REJECTED;
+                } else if (headers.startsWith("HTTP/1.1 409")) {
+                    reason = REASON_BUSY;
+                } else {
+                    reason = "handshake rejected";
+                }
                 throw new IOException(reason);
             }
 

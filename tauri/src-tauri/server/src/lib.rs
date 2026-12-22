@@ -5,7 +5,8 @@
 //!
 //! HTTP on one port (8090 by default):
 //!
-//! * `/ws?t=TOKEN` - WebSocket, one JSON message per text frame (see the README protocol table)
+//! * `/ws?t=TOKEN` - WebSocket, one JSON message per text frame (see the README protocol table);
+//!   one phone at a time, a second one gets HTTP 409
 //! * `/status` - JSON status without the pairing token
 //! * `/`, `/pair` - pairing page with a QR code (`/qr.png`), loopback only
 
@@ -28,7 +29,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use audio::{AudioRouter, AudioStreamer};
 use display::DisplaySizer;
@@ -86,6 +87,33 @@ pub struct Services {
     pub display: DisplaySizer,
     pub log: Logger,
     pub dry_run: bool,
+    /// Set while a phone holds the WebSocket; a second one is refused.
+    phone_connected: AtomicBool,
+}
+
+/// Open HTTP connections beyond this are closed at once.
+const MAX_CONNECTIONS: usize = 16;
+/// The server pings the phone this often...
+const PING_INTERVAL: Duration = Duration::from_secs(5);
+/// ...and drops it after this long without any frame (pong included), so a
+/// phone that vanished from the network frees its slot.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// The one phone slot; released when dropped.
+struct PhoneSlot<'a>(&'a AtomicBool);
+
+impl<'a> PhoneSlot<'a> {
+    fn claim(flag: &'a AtomicBool) -> Option<PhoneSlot<'a>> {
+        flag.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .ok()
+            .map(|_| PhoneSlot(flag))
+    }
+}
+
+impl Drop for PhoneSlot<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
 }
 
 struct Connections {
@@ -141,6 +169,7 @@ impl Server {
             display,
             log: log.clone(),
             dry_run: config.dry_run,
+            phone_connected: AtomicBool::new(false),
         });
 
         let shutdown = Arc::new(AtomicBool::new(false));
@@ -325,6 +354,10 @@ fn accept_loop(
                     token.clone(),
                 );
                 let mut open = connections.open.lock().unwrap();
+                if open.len() >= MAX_CONNECTIONS {
+                    let _ = stream.shutdown(Shutdown::Both);
+                    continue;
+                }
                 let handle = thread::Builder::new()
                     .name("keydeck-conn".into())
                     .spawn(move || {
@@ -587,7 +620,21 @@ fn handle_connection(
                     )?;
                     return Ok(());
                 }
-                return websocket(&request, reader, writer, peer, services);
+                let Some(slot) = PhoneSlot::claim(&services.phone_connected) else {
+                    (services.log)(&format!(
+                        "[ws] refused {}: another phone is connected",
+                        peer.ip()
+                    ));
+                    send_bytes(
+                        &mut writer,
+                        409,
+                        "text/plain; charset=utf-8",
+                        b"another phone is connected",
+                        false,
+                    )?;
+                    return Ok(());
+                };
+                return websocket(&request, reader, writer, peer, services, slot);
             }
             _ => send_bytes(
                 &mut writer,
@@ -649,6 +696,7 @@ fn websocket(
     mut writer: TcpStream,
     peer: SocketAddr,
     services: &Arc<Services>,
+    slot: PhoneSlot<'_>,
 ) -> io::Result<()> {
     let key = request.header("Sec-WebSocket-Key").unwrap_or("");
     let upgrade = request.header("Upgrade").unwrap_or("").to_ascii_lowercase();
@@ -681,7 +729,41 @@ fn websocket(
         ws::send_frame(&mut *stream, ws::OP_TEXT, text.as_bytes())
     });
     let mut client = session::Client::new(services.clone(), send);
+
+    // Keep-alive: ping regularly and cut the connection when nothing came
+    // back for IDLE_TIMEOUT (the phone left the network without closing).
+    let started = Instant::now();
+    let last_seen = Arc::new(AtomicU64::new(0));
+    let done = Arc::new(AtomicBool::new(false));
+    let pinger = {
+        let (out, last_seen, done) = (out.clone(), last_seen.clone(), done.clone());
+        thread::Builder::new()
+            .name("keydeck-ping".into())
+            .spawn(move || {
+                let mut next_ping = PING_INTERVAL;
+                while !done.load(Ordering::SeqCst) {
+                    thread::sleep(Duration::from_millis(100));
+                    let now = started.elapsed();
+                    let idle = now.saturating_sub(Duration::from_millis(
+                        last_seen.load(Ordering::SeqCst),
+                    ));
+                    let stream = out.lock().unwrap_or_else(|p| p.into_inner());
+                    if idle > IDLE_TIMEOUT {
+                        let _ = stream.shutdown(Shutdown::Both);
+                        break;
+                    }
+                    if now >= next_ping {
+                        next_ping = now + PING_INTERVAL;
+                        let mut stream = stream;
+                        let _ = ws::send_frame(&mut *stream, ws::OP_PING, b"");
+                    }
+                }
+            })
+            .ok()
+    };
+
     while let Some((opcode, payload)) = ws::recv_frame(&mut reader) {
+        last_seen.store(started.elapsed().as_millis() as u64, Ordering::SeqCst);
         match opcode {
             ws::OP_CLOSE => {
                 let mut stream = out.lock().unwrap_or_else(|p| p.into_inner());
@@ -702,8 +784,15 @@ fn websocket(
             _ => {}
         }
     }
+    done.store(true, Ordering::SeqCst);
+    if let Some(pinger) = pinger {
+        let _ = pinger.join();
+    }
     drop(client);
     services.deck.release_all();
+    // Free the slot before the socket closes, so a phone that reconnects
+    // right after seeing the close is not refused.
+    drop(slot);
     (services.log)(&format!("[ws] client disconnected ({peer})"));
     Ok(())
 }

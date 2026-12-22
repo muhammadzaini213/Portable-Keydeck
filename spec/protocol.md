@@ -6,13 +6,13 @@ Code: `tauri/src-tauri/server/src/lib.rs` (HTTP), `ws.rs` (framing), `session.rs
 
 - Plain HTTP/1.1 on one TCP port, `8090` by default, bound to `0.0.0.0`. No TLS.
 - Only `GET` is served; other methods get `501`.
-- Each connection runs on its own thread; HTTP keep-alive is honoured.
+- Each connection runs on its own thread; HTTP keep-alive is honoured. At most 16 connections are open at once; more are closed right after accept.
 
 ## Endpoints
 
 | Path | Who | Response |
 | --- | --- | --- |
-| `/ws?t=<token>` | anyone with the current token | WebSocket upgrade; wrong or missing token → `401` before the upgrade (see [pairing.md](pairing.md)) |
+| `/ws?t=<token>` | anyone with the current token | WebSocket upgrade; wrong or missing token → `401`, another phone already connected → `409`, both before the upgrade (see [pairing.md](pairing.md)) |
 | `/status` | anyone | JSON: `app`, `port`, `pairing_url` (without token), `gamepad`, `screen_stream`, `audio_stream`, `display` |
 | `/`, `/index.html`, `/pair` | loopback only | Pairing page with the QR code and URL; others get `403` |
 | `/qr.png` | loopback only | QR code PNG of the pairing URL; others get `403`, `503` if the QR cannot be made |
@@ -24,6 +24,7 @@ Code: `tauri/src-tauri/server/src/lib.rs` (HTTP), `ws.rs` (framing), `session.rs
 - RFC 6455, text frames only for data; one JSON object per frame.
 - Client frames larger than 8192 bytes close the connection.
 - Ping gets a pong; close gets a close. Fragmented frames are not supported.
+- Keep-alive: the server pings every 5 s and closes the connection after 15 s without any frame from the phone (pongs count).
 - Server frames are unmasked and final; writes time out after 10 s so a phone that stops reading cannot stall the stream threads.
 - On connect and on disconnect the server releases every held key, button and gamepad input.
 

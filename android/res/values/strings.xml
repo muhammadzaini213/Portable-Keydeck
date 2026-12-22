@@ -12,6 +12,7 @@
     <string name="status_connecting">connecting…</string>
     <string name="status_connected">connected</string>
     <string name="status_retrying">disconnected · retrying…</string>
+    <string name="status_busy">another phone is connected · retrying…</string>
     <string name="pairing_rejected">Pairing token rejected - scan the QR code again</string>
     <string name="stream_disconnected">disconnected</string>
     <string name="stream_starting">PC screen · starting…</string>
