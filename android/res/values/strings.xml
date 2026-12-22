@@ -48,4 +48,8 @@
     <string name="settings_language">Language</string>
     <string name="lang_system">Follow phone</string>
     <string name="btn_full">FULL</string>
+    <string name="settings_video">Screen stream</string>
+    <string name="video_h264">Smooth (H.264)</string>
+    <string name="video_jpeg">Compatible (JPEG)</string>
+    <string name="video_fallback">H.264 does not work on this phone · using JPEG</string>
 </resources>

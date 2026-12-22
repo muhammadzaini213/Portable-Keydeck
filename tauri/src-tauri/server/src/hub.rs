@@ -43,8 +43,15 @@ impl Hub {
     /// Current subscribers for the worker. `None` means none are left: the
     /// worker must exit (it is marked stopped in the same step).
     pub fn snapshot(&self) -> Option<Vec<(u64, SendFn)>> {
+        self.snapshot_or_stop(|| {})
+    }
+
+    /// Like [`Hub::snapshot`]; `cleanup` runs before the worker is marked
+    /// stopped, so it cannot touch what a new worker has just started.
+    pub fn snapshot_or_stop(&self, cleanup: impl FnOnce()) -> Option<Vec<(u64, SendFn)>> {
         let mut state = self.state.lock().unwrap();
         if state.subscribers.is_empty() {
+            cleanup();
             state.running = false;
             return None;
         }
@@ -55,6 +62,16 @@ impl Hub {
                 .map(|(k, v)| (*k, v.clone()))
                 .collect(),
         )
+    }
+
+    /// Current subscribers, possibly none; does not stop the worker.
+    pub fn peek(&self) -> Vec<(u64, SendFn)> {
+        let state = self.state.lock().unwrap();
+        state
+            .subscribers
+            .iter()
+            .map(|(k, v)| (*k, v.clone()))
+            .collect()
     }
 
     /// Send to every subscriber, dropping the ones whose connection failed.
@@ -71,5 +88,34 @@ impl Hub {
         let mut state = self.state.lock().unwrap();
         state.subscribers.clear();
         state.handle.take()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cleanup_runs_only_when_the_worker_stops_and_peek_never_stops_it() {
+        let hub = Hub::default();
+        let spawned = std::cell::Cell::new(0);
+        let spawn = || {
+            spawned.set(spawned.get() + 1);
+            std::thread::spawn(|| {})
+        };
+        let send: SendFn = std::sync::Arc::new(|_| Ok(()));
+        hub.subscribe(1, send.clone(), spawn);
+        assert!(hub.snapshot_or_stop(|| panic!("still subscribed")).is_some());
+        hub.unsubscribe(1);
+        assert!(hub.peek().is_empty());
+        // The worker has not stopped yet, so it serves the new subscriber.
+        hub.subscribe(1, send.clone(), spawn);
+        assert_eq!(spawned.get(), 1);
+        hub.unsubscribe(1);
+        let mut cleaned = false;
+        assert!(hub.snapshot_or_stop(|| cleaned = true).is_none());
+        assert!(cleaned);
+        hub.subscribe(1, send, spawn);
+        assert_eq!(spawned.get(), 2);
     }
 }

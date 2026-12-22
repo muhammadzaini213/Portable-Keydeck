@@ -14,7 +14,7 @@ Code: `tauri/src-tauri/server/src/lib.rs` (HTTP, sessions), `ws.rs` (framing), `
 | Path | Who | Response |
 | --- | --- | --- |
 | `/ws` | anyone | WebSocket upgrade, then the pairing handshake below. A `t` query parameter (apps up to v1.0 sent the token in the URL) gets `426` before the upgrade. The app sends `/ws?v=2`. |
-| `/status` | anyone | JSON: `app`, `port`, `pairing_url` (without token), `gamepad`, `screen_stream`, `audio_stream`, `display` |
+| `/status` | anyone | JSON: `app`, `port`, `pairing_url` (without token), `gamepad`, `screen_stream`, `audio_stream`, `display`, `h264` (ffmpeg H.264 encoder or `null`) |
 | `/`, `/index.html`, `/pair` | loopback only | Pairing page with the QR code and URL; others get `403` |
 | `/qr.png` | loopback only | QR code PNG of the pairing URL; others get `403`, `503` if the QR cannot be made |
 | `/favicon.ico` | anyone | `204` |
@@ -72,7 +72,7 @@ Each message is the decrypted plaintext of one binary frame. Field `t` selects t
 | `b` | mouse button | `k`: `l`, `r` or `m`; `d` |
 | `w` | vertical wheel | `y`: steps, positive = up |
 | `p` | absolute pointer | `x`, `y`: `0..1`; optional `d`: press / release |
-| `s` | screen stream | `on` |
+| `s` | screen stream | `on`; optional `c`: codecs the phone can show, a name or a list in order of preference (`["h264", "jpeg"]`). H.264 is used when it comes first and the receiver has an encoder; otherwise JPEG. Sending `s` with `on` again restarts the stream (fresh keyframe). |
 | `au` | audio stream | `on` |
 | `ao` | phone-only audio | `phone` |
 | `v` | display fit | `w`, `h`: phone size in px; `0, 0` restores |
@@ -86,6 +86,7 @@ Unknown types are ignored.
 | `t` | Meaning | Fields |
 | --- | --- | --- |
 | `f` | screen frame | `w`, `h`: px, `d`: base64 JPEG |
+| `v` | H.264 access unit | `w`, `h`: px, `d`: base64 Annex B access unit (starts with an access unit delimiter; SPS and PPS precede every keyframe) |
 | `a` | audio chunk | `r`: sample rate (16000), `d`: base64 PCM16 little-endian mono, 80 ms |
 
 Frames and audio are sent only to clients that asked for them with `s` / `au`.

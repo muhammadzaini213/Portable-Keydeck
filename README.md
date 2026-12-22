@@ -26,7 +26,7 @@
 
 **Keyboard and touchpad:** JSON text messages over a Wi-Fi WebSocket become real input on the PC — KeyDeck Keyboard, KeyDeck Mouse, and absolute KeyDeck Touch on Linux, `SendInput` on Windows, Quartz on macOS.
 
-**Screen stream and audio:** the PC sends JPEG frames and PCM audio to the phone — tap or drag the stream as an absolute pointer, or route all laptop audio to the phone only (PipeWire/PulseAudio).
+**Screen stream and audio:** the PC sends H.264 video (24 fps, decoded in hardware on the phone; JPEG frames when ffmpeg or the phone cannot do H.264) and PCM audio to the phone — tap or drag the stream as an absolute pointer, or route all laptop audio to the phone only (PipeWire/PulseAudio).
 
 **Gamepad mode:** the MHFU Pad layout is built into the same app — send button and analog state to a `KeyDeck Gamepad` uinput device, with a RetroArch autoconfig profile.
 
@@ -67,7 +67,7 @@ The phone and the PC must be on the same Wi-Fi network (USB tethering works too)
 - **Windows:** allow KeyDeck through the firewall when Windows asks (port 8090).
 - **macOS:** allow **Accessibility** (input) and **Screen Recording** (screen stream) for KeyDeck in System Settings → Privacy & Security.
 - **Linux tray:** the tray icon uses `libayatana-appindicator3` (the `.deb` and `.rpm` depend on it); GNOME shows it with the AppIndicator extension. Without a tray the window stays the only way in and closing it quits.
-- **Optional:** install `ffmpeg` for a faster screen stream and for audio (without it the receiver captures the screen natively); PipeWire or PulseAudio tools for audio; `xrandr` + `cvt` for display fit (Linux).
+- **Optional:** install `ffmpeg` for a faster screen stream (H.264 at 24 fps when ffmpeg has an H.264 encoder) and for audio (without it the receiver captures the screen natively); PipeWire or PulseAudio tools for audio; `xrandr` + `cvt` for display fit (Linux).
 
 **RetroArch gamepad (optional):** copy `KeyDeck-Gamepad-RetroArch.cfg` from the release into `~/.config/retroarch/autoconfig/udev/` (or run `bash scripts/keydeck-autoconfig.sh` from a checkout).
 
@@ -76,7 +76,7 @@ The phone and the PC must be on the same Wi-Fi network (USB tethering works too)
 - **Keyboard:** ABC / SYM layers, FN row (F1–F12), sticky CTRL/ALT/SHIFT/SUPER, arrows, TAB/CAPS/HOME/END/INS/DEL, auto-shift symbols, repeat on BKSP/DEL.
 - **Header:** connection status, **SCREEN** (shows the PC screen in the top area, gold while on; tap again for the touchpad), **GAMEPAD**, **⋮** settings and **PAIR**. Screen frames are sent only while SCREEN is on.
 - **Settings (⋮):** click sound, vibration, touchpad sensitivity and language (**Follow phone** / **English** / **Bahasa Indonesia**; applies at once and reconnects). Also on the scan screen, top right.
-- **Screen stream:** tap = left click, drag = left drag, 2-finger tap = right click, 2-finger drag = scroll. **FULL** makes the stream fullscreen and follows phone rotation; **EXIT** or Back leaves.
+- **Screen stream:** tap = left click, drag = left drag, 2-finger tap = right click, 2-finger drag = scroll. **FULL** makes the stream fullscreen and follows phone rotation; **EXIT** or Back leaves. ⋮ settings → **Screen stream** picks **Smooth (H.264)** or **Compatible (JPEG)**.
 - **Audio bar:** **AUDIO OFF / ON** streams PC audio to the phone; **OUT: LAPTOP+PHONE / PHONE ONLY** routes laptop audio to the phone only and restores it on exit or disconnect.
 - **Display fit:** in fullscreen stream the phone sends its screen size and the PC switches to a matching xrandr mode (for example 1920x864, or 672x1200 with the phone upright; widths come in steps of 8) with no stretch or crop. The original mode is restored and the added mode removed on exit, disconnect or Stop.
 - **Bottom navigation bar:** the app hides only the status bar; the phone navigation bar stays visible and its space is reserved.
@@ -92,6 +92,7 @@ The phone and the PC must be on the same Wi-Fi network (USB tethering works too)
 | Keyboard + mouse input | uinput (`/dev/uinput`) | `SendInput` | Quartz (needs Accessibility) |
 | Gamepad (`KeyDeck Gamepad`) | uinput | no | no |
 | Screen stream | ffmpeg x11grab / native X11 | ffmpeg gdigrab / native GDI | ffmpeg avfoundation / native CoreGraphics (needs Screen Recording) |
+| H.264 stream (smooth, 24 fps) | ffmpeg libx264 | ffmpeg libx264 / Media Foundation | ffmpeg libx264 / VideoToolbox |
 | Wi-Fi WebSocket input | yes | yes | yes |
 | Audio stream + phone-only audio | PipeWire/PulseAudio | no | no |
 | Display fit in fullscreen | xrandr | no | no |

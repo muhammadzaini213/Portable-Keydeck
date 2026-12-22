@@ -232,6 +232,7 @@ fn replay_matches_python_server_events() {
         "audio_stream",
         "display",
         "gamepad",
+        "h264",
         "pairing_url",
         "port",
         "screen_stream",
