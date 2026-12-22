@@ -1,0 +1,18 @@
+# Apps
+
+## Android app (`android/`)
+
+- Java, no Gradle, `minSdk` 21, `targetSdk` 34; permissions: internet, camera (QR scanner), vibrate. Built with `android/build.sh` (aapt2, javac, d8, apksigner).
+- Start screen: QR scanner or pasted pairing URL (see [pairing.md](pairing.md)); reconnects automatically after a dropped connection.
+- Keyboard: ABC / SYM layers, FN row (F1–F12), sticky CTRL/ALT/SHIFT/SUPER, arrows, TAB/CAPS/HOME/END/INS/DEL, auto-shift symbols, repeat on BKSP/DEL. Touchpad in the top area, or the screen stream while **SCREEN** is on.
+- Header: connection status, **SCREEN**, **GAMEPAD**, **⋮** settings, **PAIR**.
+- Settings: click sound (off by default), vibration (on by default), touchpad sensitivity, language (**Follow phone** / **English** / **Bahasa Indonesia**; applies at once and reconnects). Stored in shared preferences.
+- Fullscreen stream follows phone rotation; only the status bar is hidden.
+- Strings in `res/values/` with the same keys in `values-in/` and `values-id/`.
+
+## Desktop receiver (`tauri/`)
+
+- Tauri 2, one HTML file (`tauri/ui/index.html`), no npm toolchain. Window 920×700 (minimum 720×560).
+- **Start receiver** / **Stop** run the server in the same process; the window shows the pairing QR code and URL, stream status and the server log.
+- Language follows the PC, with an **EN | ID** switch at the top right; strings live in the `STRINGS` dictionary of `index.html`.
+- Installers: `.deb`, `.rpm` (Linux), `.exe` (NSIS) and `.msi` (Windows), `.dmg` (macOS arm64 and x64). Not code-signed yet.
