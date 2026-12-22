@@ -4,7 +4,8 @@ Code: `tauri/src-tauri/server/src/lib.rs` (`generate_token`, handshake, routing)
 
 ## Token
 
-- Every server start generates a random 128-bit token (OS random source), written as 32 lowercase hex characters. Restarting the receiver changes it.
+- The token is a random 128-bit value (OS random source), written as 32 lowercase hex characters.
+- The desktop receiver keeps it in `settings.json` in its config folder (owner-only permissions on Linux and macOS), so a paired phone reconnects after a receiver restart, and finds a receiver that moved to another address by LAN discovery ([protocol.md](protocol.md#discovery-udp)). **New pairing code** in the window makes a new token and restarts a running receiver: every phone must scan again. The headless `keydeck-server` makes a new token on every start.
 - The pairing URL is `http://<host>:<port>/?t=<token>`. The host is the preferred LAN address: USB tethering first, then Ethernet, Wi-Fi, other interfaces and Tailscale last; Docker, bridge and loopback interfaces are skipped.
 - The token only travels inside the QR code (or the URL the user pastes). On `/ws` the phone proves it holds it with HMAC challenge-response and the receiver proves it back ([protocol.md](protocol.md)); MACs are compared in constant time. A wrong proof gets close code `4401` and a log line `[ws] rejected client from <ip> (bad pairing token)`.
 - Apps up to v1.0 put the token in the URL; such requests get `426` and the log says `old KeyDeck app, update it on the phone`. A new app that meets a v1.0 receiver (HTTP `401`) shows **update KeyDeck on the PC · retrying…**.

@@ -53,7 +53,42 @@ fn save_setting(app: &AppHandle, key: &str, value: serde_json::Value) {
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    let _ = std::fs::write(path, settings.to_string());
+    write_private(&path, settings.to_string().as_bytes());
+}
+
+/// The settings hold the pairing token, so only the user may read them.
+fn write_private(path: &std::path::Path, data: &[u8]) {
+    #[cfg(unix)]
+    {
+        use std::io::Write as _;
+        use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(path);
+        if let Ok(mut file) = file {
+            let _ = file.set_permissions(std::fs::Permissions::from_mode(0o600));
+            let _ = file.write_all(data);
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = std::fs::write(path, data);
+    }
+}
+
+/// The pairing token stays the same between runs, so a paired phone can
+/// reconnect (and find the receiver again by discovery) without a new scan.
+fn saved_token(app: &AppHandle) -> Result<String, String> {
+    let current = load_settings(app)["token"].as_str().map(str::to_string);
+    if let Some(token) = current.filter(|t| keydeck_server::secure::token_bytes(t).is_some()) {
+        return Ok(token);
+    }
+    let token = keydeck_server::generate_token()?;
+    save_setting(app, "token", token.clone().into());
+    Ok(token)
 }
 
 fn saved_port(app: &AppHandle) -> u16 {
@@ -87,7 +122,9 @@ fn start(app: &AppHandle, port: u16) -> Result<String, String> {
     let log: Logger = Arc::new(move |line: &str| {
         let _ = handle.emit("server-log", line.to_string());
     });
-    let server = Server::start(Config::new(port, log))?;
+    let mut config = Config::new(port, log);
+    config.token = Some(saved_token(app)?);
+    let server = Server::start(config)?;
     *guard = Some(server);
     drop(guard);
     save_setting(app, "port", port.into());
@@ -121,6 +158,29 @@ async fn start_server(app: AppHandle, port: u16) -> Result<String, String> {
 #[tauri::command]
 async fn stop_server(app: AppHandle) -> Result<(), String> {
     stop_and_notify(&app);
+    Ok(())
+}
+
+/// Replace the pairing token: every paired phone has to scan the new QR code.
+/// A running receiver restarts with the new token.
+#[tauri::command]
+async fn new_pairing_code(app: AppHandle) -> Result<(), String> {
+    let token = keydeck_server::generate_token()?;
+    save_setting(&app, "token", token.into());
+    let running_port = app
+        .state::<ServerState>()
+        .0
+        .lock()
+        .ok()
+        .and_then(|guard| guard.as_ref().map(Server::port));
+    if let Some(port) = running_port {
+        stop(&app);
+        start(&app, port)?;
+    }
+    let _ = app.emit(
+        "server-log",
+        "[pairing] new pairing code: scan the QR code again on every phone".to_string(),
+    );
     Ok(())
 }
 
@@ -343,6 +403,7 @@ fn main() {
             start_server,
             stop_server,
             server_running,
+            new_pairing_code,
             get_port,
             get_status,
             get_qr,
