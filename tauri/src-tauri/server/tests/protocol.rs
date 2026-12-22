@@ -24,6 +24,26 @@ fn free_port() -> u16 {
         .port()
 }
 
+/// Start a dry-run server on a free loopback port. Tests run in parallel and
+/// a port from `free_port` can be taken before the server binds it, so a
+/// busy port is retried with another one.
+fn start_server(event_log: Option<PathBuf>) -> (Server, u16) {
+    for _ in 0..20 {
+        let port = free_port();
+        let quiet: Logger = Arc::new(|_| {});
+        let mut config = Config::new(port, quiet);
+        config.bind = "127.0.0.1".into();
+        config.dry_run = true;
+        config.event_log = event_log.clone();
+        match Server::start(config) {
+            Ok(server) => return (server, port),
+            Err(err) if err.contains("cannot listen") => continue,
+            Err(err) => panic!("server starts: {err}"),
+        }
+    }
+    panic!("no free port after 20 tries");
+}
+
 fn http_get(port: u16, path: &str) -> String {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
     stream
@@ -192,13 +212,7 @@ fn replay_matches_python_server_events() {
         .replace("\r\n", "\n");
     let log_path = std::env::temp_dir().join(format!("keydeck-events-{}.txt", std::process::id()));
 
-    let port = free_port();
-    let quiet: Logger = Arc::new(|_| {});
-    let mut config = Config::new(port, quiet);
-    config.bind = "127.0.0.1".into();
-    config.dry_run = true;
-    config.event_log = Some(log_path.clone());
-    let mut server = Server::start(config).expect("server starts");
+    let (mut server, port) = start_server(Some(log_path.clone()));
     let token = server.token().to_string();
     assert_eq!(token.len(), 32, "pairing token is 128-bit hex");
 
@@ -262,12 +276,7 @@ fn replay_matches_python_server_events() {
 
 #[test]
 fn stop_closes_open_connections() {
-    let port = free_port();
-    let quiet: Logger = Arc::new(|_| {});
-    let mut config = Config::new(port, quiet);
-    config.bind = "127.0.0.1".into();
-    config.dry_run = true;
-    let mut server = Server::start(config).expect("server starts");
+    let (mut server, port) = start_server(None);
     let token = server.token().to_string();
     let mut ws = Ws::connect(port, &token);
     ws.send_json(r#"{"t":"k","c":30,"d":1}"#);
@@ -286,12 +295,7 @@ fn stop_closes_open_connections() {
 }
 
 fn test_server() -> (Server, u16, String) {
-    let port = free_port();
-    let quiet: Logger = Arc::new(|_| {});
-    let mut config = Config::new(port, quiet);
-    config.bind = "127.0.0.1".into();
-    config.dry_run = true;
-    let server = Server::start(config).expect("server starts");
+    let (server, port) = start_server(None);
     let token = server.token().to_string();
     (server, port, token)
 }
