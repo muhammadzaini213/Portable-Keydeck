@@ -1519,7 +1519,7 @@ public class MainActivity extends Activity
     public void onSocketClosed(String reason) {
         mainHandler.post(() -> {
             if (!deckVisible) return;
-            if ("pairing rejected".equals(reason)) {
+            if (DeckSocketClient.REASON_PAIRING_REJECTED.equals(reason)) {
                 releaseAllHeld();
                 frameBusy.set(false);
                 stopAudio();
@@ -1530,7 +1530,8 @@ public class MainActivity extends Activity
                 showScanner();
                 return;
             }
-            setStatus(getString(R.string.status_retrying), COLOR_BAD);
+            setStatus(getString(DeckSocketClient.REASON_BUSY.equals(reason)
+                    ? R.string.status_busy : R.string.status_retrying), COLOR_BAD);
             releaseAllHeld();
             frameBusy.set(false);
             stopAudio();

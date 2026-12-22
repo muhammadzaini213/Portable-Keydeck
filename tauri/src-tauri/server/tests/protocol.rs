@@ -98,7 +98,13 @@ impl Ws {
 
     fn close(mut self) {
         self.send(0x8, b"");
-        let (opcode, _) = self.read_frame();
+        // Skip keep-alive pings the server may have sent meanwhile.
+        let opcode = loop {
+            let (opcode, _) = self.read_frame();
+            if opcode != 0x9 {
+                break opcode;
+            }
+        };
         assert_eq!(opcode, 0x8);
     }
 }
@@ -260,4 +266,56 @@ fn websocket_rejects_missing_or_wrong_pairing_token() {
     let ws = Ws::connect(port, &token);
     ws.close();
     server.stop();
+}
+
+#[test]
+fn second_phone_is_refused_until_the_first_leaves() {
+    let port = free_port();
+    let quiet: Logger = Arc::new(|_| {});
+    let mut config = Config::new(port, quiet);
+    config.bind = "127.0.0.1".into();
+    config.dry_run = true;
+    let mut server = Server::start(config).expect("server starts");
+    let token = server.token().to_string();
+
+    let first = Ws::connect(port, &token);
+    let response = ws_rejection(port, &format!("/ws?t={token}"));
+    assert!(response.starts_with("HTTP/1.1 409"), "{response}");
+    assert!(!response.contains("101 Switching Protocols"), "{response}");
+
+    first.close();
+    // The slot frees as soon as the first connection's thread ends.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let response = ws_rejection_or_open(port, &token);
+        if response.starts_with("HTTP/1.1 101") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "slot not freed: {response}");
+        thread::sleep(Duration::from_millis(50));
+    }
+    server.stop();
+}
+
+/// Like `ws_rejection`, but returns as soon as the response head is read.
+fn ws_rejection_or_open(port: u16, token: &str) -> String {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    write!(
+        stream,
+        "GET /ws?t={token} HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+    )
+    .unwrap();
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    while !head.ends_with(b"\r\n\r\n") {
+        if stream.read_exact(&mut byte).is_err() {
+            break;
+        }
+        head.push(byte[0]);
+    }
+    String::from_utf8_lossy(&head).into_owned()
 }

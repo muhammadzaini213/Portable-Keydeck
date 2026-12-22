@@ -36,7 +36,7 @@
 
 **Desktop receiver:** one installer per platform with the server built in (Rust, in the same process) — no Python, no terminal. The window starts the server and shows the pairing QR code, URL, stream status, and log.
 
-**Pairing safety:** every receiver start generates a random 128-bit pairing token and puts it in the QR code and URL. Only a phone with that token can open `/ws`; other devices on the network get HTTP 401. The pairing page and QR are served to the PC only, `/status` never exposes the token, and restarting the receiver changes it — scan again.
+**Pairing safety:** every receiver start generates a random 128-bit pairing token and puts it in the QR code and URL. Only a phone with that token can open `/ws`; other devices on the network get HTTP 401. One phone at a time: while it is connected, a second one gets HTTP 409 until the first disconnects (a phone that leaves the network without closing is dropped after 15 s). The pairing page and QR are served to the PC only, `/status` never exposes the token, and restarting the receiver changes it — scan again.
 
 ## Download
 
