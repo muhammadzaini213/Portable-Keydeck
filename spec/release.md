@@ -20,5 +20,6 @@ When a milestone is done (or a patch is merged): `T=$(python3 scripts/version.py
 
 ## Signing
 
-- APK: signed with `android/debug.keystore` (alias `keydeck`). Set the `ANDROID_KEYSTORE_BASE64` secret so every release uses the same key.
+- APK: signed with `android/debug.keystore`. In CI it comes from the `ANDROID_KEYSTORE_BASE64` secret, with `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and optionally `ANDROID_KEY_PASSWORD` (defaults `android`, `keydeck`, the keystore password).
+- Tag builds set `ANDROID_REQUIRE_KEYSTORE=1`: without the keystore secret they fail instead of shipping a throwaway key that could not update the previous release. Pull requests and `main` builds fall back to a throwaway key.
 - Desktop installers are not code-signed.

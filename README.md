@@ -177,7 +177,16 @@ T=$(python3 scripts/version.py tag)
 git tag -a "$T" -m "$T" && git push origin "$T"
 ```
 
-> Optional: set the `ANDROID_KEYSTORE_BASE64` secret (alias `keydeck`, password `android`) so every APK is signed with the same key and installs as an update.
+**APK signing key.** Every release must be signed with the same key, or Android refuses to install it as an update. Create the release keystore once, keep a backup of it and its password somewhere safe, and store it in the repository secrets:
+
+```bash
+keytool -genkeypair -keystore keydeck-release.keystore -alias keydeck -keyalg RSA -keysize 4096 -validity 10000
+base64 -w0 keydeck-release.keystore | gh secret set ANDROID_KEYSTORE_BASE64
+gh secret set ANDROID_KEYSTORE_PASSWORD   # the password you chose
+gh secret set ANDROID_KEY_ALIAS --body keydeck
+```
+
+A tag build fails when `ANDROID_KEYSTORE_BASE64` is missing; pull requests and `main` fall back to a throwaway key. Locally, `android/build.sh` reads the same `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD` variables (defaults `android` / `keydeck`) and uses `android/debug.keystore`.
 
 ## Project structure
 

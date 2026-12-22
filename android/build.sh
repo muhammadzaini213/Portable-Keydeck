@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 # Build KeyDeck APK without Gradle, using Android build-tools directly.
 # Requirements: JDK (via mise in this folder) + Android SDK build-tools/platform.
+#
+# Signing: android/debug.keystore. Releases must always use the same key, or
+# the APK cannot be installed as an update. Settings (environment):
+#   ANDROID_KEYSTORE_PASSWORD  keystore password      (default: android)
+#   ANDROID_KEY_ALIAS          key alias              (default: keydeck)
+#   ANDROID_KEY_PASSWORD       key password           (default: keystore password)
+#   ANDROID_REQUIRE_KEYSTORE=1 fail instead of generating a throwaway keystore
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -57,8 +64,9 @@ echo "[2/7] Linking manifest + resources"
     "$BUILD/res.zip"
 
 echo "[3/7] Compiling Java sources"
-find "$HERE/src" -name '*.java' | sort > "$BUILD/sources.txt"
-echo "$BUILD/gen/id/keydeck/app/R.java" >> "$BUILD/sources.txt"
+# Quoted, so paths with spaces work in the javac argument file.
+find "$HERE/src" -name '*.java' | sort | sed 's/.*/"&"/' > "$BUILD/sources.txt"
+echo "\"$BUILD/gen/id/keydeck/app/R.java\"" >> "$BUILD/sources.txt"
 "$JAVAC" --release 8 -encoding UTF-8 \
     -classpath "$PLATFORM:$ZXING" \
     -d "$BUILD/classes" \
@@ -77,21 +85,31 @@ cp "$BUILD/app-unsigned.apk" "$BUILD/unaligned.apk"
 
 echo "[6/7] Signing APK"
 KEYSTORE="$HERE/debug.keystore"
+KS_PASS="${ANDROID_KEYSTORE_PASSWORD:-android}"
+KEY_ALIAS="${ANDROID_KEY_ALIAS:-keydeck}"
+KEY_PASS="${ANDROID_KEY_PASSWORD:-$KS_PASS}"
 if [ ! -f "$KEYSTORE" ]; then
+    if [ "${ANDROID_REQUIRE_KEYSTORE:-0}" = "1" ]; then
+        echo "No signing keystore at $KEYSTORE and ANDROID_REQUIRE_KEYSTORE=1." >&2
+        echo "Set the ANDROID_KEYSTORE_BASE64 secret (see README, Releases)." >&2
+        exit 1
+    fi
+    echo "      (no keystore: generating a throwaway debug key)"
     "$KEYTOOL" -genkeypair -v \
         -keystore "$KEYSTORE" \
-        -storepass android -keypass android \
-        -alias keydeck -keyalg RSA -keysize 2048 -validity 10000 \
+        -storepass "$KS_PASS" -keypass "$KEY_PASS" \
+        -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
         -dname "CN=KeyDeck Debug, OU=Dev, O=KeyDeck, L=Local, ST=Local, C=US" \
         >/dev/null 2>&1
     chmod 600 "$KEYSTORE"
 fi
 OUT="$HERE/KeyDeck.apk"
+export KS_PASS KEY_PASS
 "$APKSIGNER" sign \
     --ks "$KEYSTORE" \
-    --ks-pass pass:android \
-    --key-pass pass:android \
-    --ks-key-alias keydeck \
+    --ks-pass env:KS_PASS \
+    --key-pass env:KEY_PASS \
+    --ks-key-alias "$KEY_ALIAS" \
     --out "$OUT" \
     "$BUILD/aligned.apk"
 
