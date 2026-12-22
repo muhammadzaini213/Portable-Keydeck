@@ -1,24 +1,24 @@
 name: Build and release
 
-# Every push to main (or a manual run) and every semver tag vX.Y.Z builds the
-# Android APK and the Tauri receiver for Linux, Windows and macOS, then
-# publishes them together as one GitHub release. Pull requests only build.
+# Pull requests and pushes to main build the Android APK and the Tauri
+# receiver for Linux, Windows and macOS and keep them as workflow artifacts.
+# A pushed tag vX.Y.Z+N builds the same files and publishes them as one
+# GitHub release, marked latest.
 #
-#   vX.Y.Z tag   -> release "vX.Y.Z", marked latest; apps get version X.Y.Z
-#   push to main -> release "v<base>+<run>" (e.g. v0.1.0+5), marked latest;
-#                   apps get version <base>+<run>
+# The version comes from the VERSION file at the repo root (X.Y.Z+N):
+# scripts/version.py writes it into tauri.conf.json, Cargo.toml, Cargo.lock
+# and the Android manifest (versionName X.Y.Z, versionCode N), and every
+# build runs `version.py check`, so a manifest that drifts fails CI. A tag
+# must equal "v" + VERSION.
 #
-# Every build (pull requests too) stamps its version into tauri.conf.json,
-# Cargo.toml, Cargo.lock and the Android manifest (scripts/ci-set-version.sh).
-# <base> is "version" in tauri.conf.json; the Android versionCode is the run
-# number, so it grows with every build.
-#
-# Make a versioned release:  git tag v1.0.0 && git push origin v1.0.0
+# Make a release when a milestone is done:
+#   T=$(python3 scripts/version.py tag)
+#   git tag -a "$T" -m "$T" && git push origin "$T"
 
 on:
   push:
     branches: [main]
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -28,28 +28,29 @@ concurrency:
 
 jobs:
   version:
-    name: Pick version
+    name: Check version
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.pick.outputs.version }}
-      code: ${{ steps.pick.outputs.code }}
       tag: ${{ steps.pick.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
 
-      - name: Pick version
+      - name: Check manifests against VERSION
+        run: python3 scripts/version.py check
+
+      - name: Read version
         id: pick
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            version="${GITHUB_REF_NAME#v}"
-          else
-            base=$(python3 -c "import json; print(json.load(open('tauri/src-tauri/tauri.conf.json'))['version'].split('+')[0])")
-            version="${base}+${GITHUB_RUN_NUMBER}"
+          version=$(python3 scripts/version.py show)
+          tag=$(python3 scripts/version.py tag)
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "$tag" ]]; then
+            echo "Tag $GITHUB_REF_NAME does not match VERSION ($tag)" >&2
+            exit 1
           fi
           echo "version=${version}" >> "$GITHUB_OUTPUT"
-          echo "code=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
-          echo "tag=v${version}" >> "$GITHUB_OUTPUT"
-          echo "Version ${version}, Android versionCode ${GITHUB_RUN_NUMBER}"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "Version ${version}"
 
   android:
     name: Build (android)
@@ -77,10 +78,6 @@ jobs:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         if: env.KEYSTORE_B64 != ''
         run: echo "$KEYSTORE_B64" | base64 -d > android/debug.keystore
-
-      - name: Stamp version
-        shell: bash
-        run: bash scripts/ci-set-version.sh "${{ needs.version.outputs.version }}" "${{ needs.version.outputs.code }}"
 
       - name: Build APK
         run: bash android/build.sh
@@ -125,10 +122,6 @@ jobs:
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
-
-      - name: Stamp version
-        shell: bash
-        run: bash scripts/ci-set-version.sh "${{ needs.version.outputs.version }}" "${{ needs.version.outputs.code }}"
 
       - name: Cache Rust build
         uses: swatinem/rust-cache@v2
@@ -187,7 +180,7 @@ jobs:
 
   release:
     name: Publish release
-    if: github.event_name != 'pull_request'
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: [version, android, desktop]
     runs-on: ubuntu-latest
     permissions:
