@@ -157,18 +157,24 @@ The server is a Rust library (`tauri/src-tauri/server`) that the receiver runs i
 
 ## Releases
 
-[`.github/workflows/release.yml`](.github/workflows/release.yml) builds everything and publishes one GitHub release:
-
-- **Push to `main`:** release `v<version>+<run>` (for example `v0.1.0+5`), marked latest.
-- **Tag `vX.Y.Z`:** release `vX.Y.Z`, marked latest; the apps get version `X.Y.Z`.
-- **Pull request:** build only.
-
-Every build stamps its version into `tauri.conf.json`, `Cargo.toml`, `Cargo.lock` and the Android manifest. The base version is `version` in `tauri.conf.json` (bump it there for a new minor or major line); the Android `versionCode` is the CI run number, so every APK installs as an update of the previous one.
-
-The server is part of the receiver binary; CI runs its tests (and the parity check against the old Python server on Linux) before building.
+Versions follow `vMAJOR.MINOR.PATCH+BUILD_COUNT` (for example `v1.1.0+30`). The [`VERSION`](VERSION) file at the root is the single source of truth: [`scripts/version.py`](scripts/version.py) writes it into `tauri.conf.json`, both `Cargo.toml` files, `Cargo.lock` and the Android manifest (`versionName` = `X.Y.Z`, `versionCode` = `BUILD_COUNT`, which only goes up, so every APK installs as an update). Every merged pull request bumps it; see [CONTRIBUTING.md](CONTRIBUTING.md#versions).
 
 ```bash
-git tag v1.0.0 && git push origin v1.0.0
+python3 scripts/version.py show         # 1.1.0+30
+python3 scripts/version.py bump build   # 1.1.0+30 -> 1.1.0+31, syncs every manifest
+python3 scripts/version.py check        # fails if a manifest disagrees with VERSION
+```
+
+[`.github/workflows/release.yml`](.github/workflows/release.yml) runs `version.py check`, the server tests and every build:
+
+- **Pull request or push to `main`:** build only; the files stay as workflow artifacts.
+- **Tag `vX.Y.Z+N`:** builds and publishes one GitHub release with that name, marked latest. The tag must equal `v` + `VERSION`.
+
+A release is made when a milestone is done (or a patch is merged):
+
+```bash
+T=$(python3 scripts/version.py tag)
+git tag -a "$T" -m "$T" && git push origin "$T"
 ```
 
 > Optional: set the `ANDROID_KEYSTORE_BASE64` secret (alias `keydeck`, password `android`) so every APK is signed with the same key and installs as an update.
@@ -187,11 +193,13 @@ Portable-Keydeck/
 │   │   └── server/            # KeyDeck server: WebSocket, input backends, stream, audio, display fit
 │   └── ui/index.html          # Receiver window UI (gold/dark)
 ├── retroarch/udev/            # RetroArch udev autoconfig for KeyDeck Gamepad
-├── scripts/                   # CI version stamping, RetroArch profile installer
+├── scripts/                   # version.py, labels.sh, RetroArch profile installer
+├── spec/                      # Specification: protocol, pairing, subsystems, roadmap
 ├── tests/protocol/            # Protocol replay messages, expected events, parity script
 ├── docs/                      # README preview images
-├── .github/workflows/         # Build and release pipeline
+├── .github/                   # Build and release pipeline, issue and PR templates
 ├── CONTRIBUTING.md, CODE_OF_CONDUCT.md, SECURITY.md
+├── VERSION                    # Current version (X.Y.Z+BUILD_COUNT)
 ├── LICENSE
 └── README.md
 ```

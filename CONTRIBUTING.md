@@ -19,6 +19,8 @@ Open an [issue](https://github.com/muhammadzaini213/Portable-Keydeck/issues) and
 | Desktop receiver | `tauri/src-tauri/` | Rust (Tauri 2) + one HTML file (`tauri/ui/`), no npm |
 | Android app | `android/` | Java, no Gradle, API 21+ |
 | Release pipeline | `.github/workflows/release.yml` | GitHub Actions |
+| Version | `VERSION`, `scripts/version.py` | One version file, synced into every manifest |
+| Specification | `spec/` | Markdown: protocol, pairing, subsystems, roadmap |
 
 ## Development setup
 
@@ -51,12 +53,28 @@ cd android && ./build.sh
 
 ## Pull requests
 
-1. Fork the repository and create a branch from `main` (for example `fix/stream-reconnect`).
-2. Make focused commits with clear messages in the imperative mood ("Fix stream reconnect").
-3. Check your change on the platforms it touches, and describe how you tested it in the pull request.
-4. Open the pull request against `main`. CI runs the server tests, builds the APK and the receiver for Linux, Windows and macOS; it must pass.
+Every change starts with an issue, bugs included, and every issue and pull request gets labels: a type (`bug`, `enhancement`, `documentation`, …), a platform/scope (`android`, `desktop`, `website`, `spec`, `ci`, `versioning`) and an area (`input`, `screen`, `audio`, `gamepad`, `pairing`, `security`, `ui`, `i18n`, …). Planned work lives in [`spec/ROADMAP.md`](spec/ROADMAP.md), one milestone per version.
 
-Every merge into `main` publishes a release automatically, so `main` must always be in a releasable state.
+1. Fork the repository and create a branch from `main`: `feat/<short>`, `fix/<short>`, `docs/<short>`, `ci/<short>` or `chore/<short>`.
+2. Make focused commits in the [Conventional Commits](https://www.conventionalcommits.org/) style (`feat(android): …`, `fix(server): …`, `docs(spec): …`), imperative, with the reason in the body.
+3. Bump the version (see below), run `python3 scripts/version.py check`, check your change on the platforms it touches, and describe how you tested it in the pull request.
+4. Update `README.md`, the matching file in `spec/` and `docs/index.html` in the same pull request when behaviour changes.
+5. Open the pull request against `main` with the issue's labels, its milestone and `Closes #n`. CI checks the version, runs the server tests and builds the APK and the receiver for Linux, Windows and macOS; it must pass.
+
+Merging into `main` does not publish a release; releases are tagged when a milestone is done.
+
+## Versions
+
+Versions are `MAJOR.MINOR.PATCH+BUILD_COUNT`, kept in [`VERSION`](VERSION) and written into every manifest by [`scripts/version.py`](scripts/version.py). Never edit a manifest's version by hand. Every merged pull request bumps it, as a `chore(release): X.Y.Z+N` commit inside the pull request:
+
+| Situation | Command |
+| --- | --- |
+| First pull request of a milestone `vX.Y.0` | `python3 scripts/version.py set X.Y.0` |
+| Any later pull request in that milestone | `python3 scripts/version.py bump build` |
+| Fix for a released version, before the next milestone starts | `python3 scripts/version.py bump patch` |
+| Breaking change | planned in the next MAJOR milestone |
+
+`BUILD_COUNT` is the Android `versionCode`: it goes up on every merge and never resets.
 
 ## License
 
