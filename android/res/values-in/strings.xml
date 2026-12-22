@@ -12,6 +12,7 @@
     <string name="status_connected">terhubung</string>
     <string name="status_retrying">terputus · mencoba lagi…</string>
     <string name="status_busy">HP lain sedang terhubung · mencoba lagi…</string>
+    <string name="status_old_receiver">perbarui KeyDeck di PC · mencoba lagi…</string>
     <string name="stream_disconnected">terputus</string>
     <string name="stream_starting">layar PC · memulai…</string>
     <string name="stream_waiting">layar PC · menunggu…</string>

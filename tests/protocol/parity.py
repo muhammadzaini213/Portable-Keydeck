@@ -6,9 +6,10 @@ Replays messages.jsonl over WebSocket against both servers and compares
     Linux uinput code writing to a log instead of /dev/uinput; the Rust
     server runs with --event-log), and
   * the /status JSON, minus the Bluetooth fields the Rust server dropped.
-The Rust server requires its per-start pairing token on /ws; the old Python
-server has no auth, so the token is read from the Rust /pair page and only
-added to the Rust WebSocket URL.
+The Rust server speaks the encrypted protocol v2 (pairing handshake, then
+AES-256-GCM frames; see tauri/src-tauri/server/src/secure.rs); the old Python
+server is plain text with no auth. The token is read from the Rust /pair page
+and only used for the Rust side.
 
 The Python server is no longer in the tree; CI takes it from git history:
 
@@ -19,10 +20,13 @@ The Python server is no longer in the tree; CI takes it from git history:
 With --write-expected the Python events are saved as expected-events.txt
 (the golden file the Rust integration test compares against).
 
-Linux only (the Python uinput logic imports fcntl). Standard library only.
+Linux only (the Python uinput logic imports fcntl). Needs the `cryptography`
+package for the Rust side's encryption.
 """
 import argparse
 import base64
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -90,26 +94,85 @@ def wait_status(port, proc, seconds=30):
     sys.exit("FAIL: server did not answer /status")
 
 
+class Secure:
+    """Phone side of protocol v2, mirroring secure.rs."""
+
+    def __init__(self, token, ns, nc):
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+        def key(info):
+            return AESGCM(HKDF(hashes.SHA256(), 32, ns + nc, info).derive(token))
+
+        self.send_key, self.recv_key = key(b"keydeck v2 c2s"), key(b"keydeck v2 s2c")
+        self.send_counter = 0
+
+    def seal(self, data):
+        nonce = b"\0" * 4 + self.send_counter.to_bytes(8, "big")
+        self.send_counter += 1
+        return self.send_key.encrypt(nonce, data, None)
+
+
 class WsClient:
     def __init__(self, port, token=None):
         self.sock = socket.create_connection(("127.0.0.1", port), timeout=5)
+        self.buf = b""
+        self.secure = None
         key = base64.b64encode(os.urandom(16)).decode()
-        path = f"/ws?t={token}" if token else "/ws"
         self.sock.sendall(
-            f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\n"
+            f"GET /ws HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\n"
             f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n"
             "Sec-WebSocket-Version: 13\r\n\r\n".encode())
-        head = b""
-        while b"\r\n\r\n" not in head:
-            chunk = self.sock.recv(1024)
-            if not chunk:
-                sys.exit("FAIL: no WebSocket handshake")
-            head += chunk
+        while b"\r\n\r\n" not in self.buf:
+            self._fill()
+        head, self.buf = self.buf.split(b"\r\n\r\n", 1)
         if not head.startswith(b"HTTP/1.1 101"):
             sys.exit(f"FAIL: bad handshake: {head!r}")
+        if token:
+            self._pair(bytes.fromhex(token))
+
+    def _fill(self):
+        chunk = self.sock.recv(4096)
+        if not chunk:
+            sys.exit("FAIL: connection closed")
+        self.buf += chunk
+
+    def _take(self, n):
+        while len(self.buf) < n:
+            self._fill()
+        data, self.buf = self.buf[:n], self.buf[n:]
+        return data
+
+    def read_frame(self):
+        b0, b1 = self._take(2)
+        length = b1 & 0x7F
+        if length == 126:
+            length = int.from_bytes(self._take(2), "big")
+        elif length == 127:
+            length = int.from_bytes(self._take(8), "big")
+        return b0 & 0x0F, self._take(length)
+
+    def _pair(self, token):
+        op, hello = self.read_frame()
+        if op != 0x2 or hello[:4] != b"KDS1":
+            sys.exit(f"FAIL: no server hello: {op} {hello!r}")
+        ns, nc = hello[4:], os.urandom(16)
+        mac = hmac.new(token, b"keydeck-auth-c" + ns + nc, hashlib.sha256).digest()
+        self.send_raw(b"KDC1" + nc + mac, 0x2)
+        op, proof = self.read_frame()
+        want = hmac.new(token, b"keydeck-auth-s" + ns + nc, hashlib.sha256).digest()
+        if op != 0x2 or proof[:4] != b"KDS2" or not hmac.compare_digest(proof[4:], want):
+            sys.exit(f"FAIL: pairing handshake refused: {op} {proof!r}")
+        self.secure = Secure(token, ns, nc)
 
     def send(self, text, opcode=0x1):
         payload = text.encode()
+        if self.secure and opcode == 0x1:
+            payload, opcode = self.secure.seal(payload), 0x2
+        self.send_raw(payload, opcode)
+
+    def send_raw(self, payload, opcode):
         mask = os.urandom(4)
         header = bytearray([0x80 | opcode])
         if len(payload) < 126:
@@ -122,7 +185,7 @@ class WsClient:
 
     def close(self):
         try:
-            self.send("", opcode=0x8)
+            self.send_raw(b"", 0x8)
             self.sock.settimeout(2)
             while self.sock.recv(1024):
                 pass

@@ -5,8 +5,8 @@
 //!
 //! HTTP on one port (8090 by default):
 //!
-//! * `/ws?t=TOKEN` - WebSocket, one JSON message per text frame (see the README protocol table);
-//!   one phone at a time, a second one gets HTTP 409
+//! * `/ws` - WebSocket: pairing handshake, then one encrypted JSON message per
+//!   binary frame (see `secure.rs` and spec/protocol.md); one phone at a time
 //! * `/status` - JSON status without the pairing token
 //! * `/`, `/pair` - pairing page with a QR code (`/qr.png`), loopback only
 
@@ -17,6 +17,7 @@ pub mod hub;
 pub mod input;
 pub mod net;
 pub mod qr;
+pub mod secure;
 pub mod session;
 pub mod stream;
 pub mod util;
@@ -98,6 +99,25 @@ const PING_INTERVAL: Duration = Duration::from_secs(5);
 /// ...and drops it after this long without any frame (pong included), so a
 /// phone that vanished from the network frees its slot.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// A phone must finish the pairing handshake within this time.
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The socket and the send key of one session.
+struct Writer {
+    stream: TcpStream,
+    channel: secure::Channel,
+}
+
+impl Writer {
+    fn send_sealed(&mut self, plaintext: &[u8]) -> io::Result<()> {
+        let sealed = self
+            .channel
+            .seal(plaintext)
+            .ok_or_else(|| io::Error::other("frame counter exhausted"))?;
+        ws::send_frame(&mut self.stream, ws::OP_BINARY, &sealed)
+    }
+}
 
 /// The one phone slot; released when dropped.
 struct PhoneSlot<'a>(&'a AtomicBool);
@@ -483,6 +503,8 @@ fn send_bytes(
 struct StopRead {
     stream: TcpStream,
     stop: Arc<AtomicBool>,
+    /// While set, reads fail once this moment has passed (handshake limit).
+    deadline: Option<Instant>,
 }
 
 impl Read for StopRead {
@@ -500,6 +522,9 @@ impl Read for StopRead {
                             io::ErrorKind::ConnectionAborted,
                             "server stopped",
                         ));
+                    }
+                    if self.deadline.is_some_and(|d| Instant::now() >= d) {
+                        return Err(io::Error::new(io::ErrorKind::TimedOut, "too slow"));
                     }
                 }
                 other => return other,
@@ -520,18 +545,6 @@ fn query_param<'a>(target: &'a str, name: &str) -> Option<&'a str> {
     None
 }
 
-fn token_matches(supplied: &str, expected: &str) -> bool {
-    let (a, b) = (supplied.as_bytes(), expected.as_bytes());
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (x, y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
-}
-
 fn handle_connection(
     stream: TcpStream,
     peer: SocketAddr,
@@ -545,6 +558,7 @@ fn handle_connection(
     let mut reader = BufReader::new(StopRead {
         stream: read_half,
         stop: stop.clone(),
+        deadline: None,
     });
     let mut writer = stream;
     loop {
@@ -605,36 +619,23 @@ fn handle_connection(
             )?,
             "/favicon.ico" => send_bytes(&mut writer, 204, "image/x-icon", b"", keep_alive)?,
             "/ws" => {
-                let supplied = query_param(&request.path, "t").unwrap_or("");
-                if !token_matches(supplied, token) {
+                // Up to v1.0 the phone sent the token in the URL, in clear.
+                // Those apps cannot do the encrypted handshake: tell them.
+                if query_param(&request.path, "t").is_some() {
                     (services.log)(&format!(
-                        "[ws] rejected client from {} (bad pairing token)",
+                        "[ws] refused {}: old KeyDeck app, update it on the phone",
                         peer.ip()
                     ));
                     send_bytes(
                         &mut writer,
-                        401,
+                        426,
                         "text/plain; charset=utf-8",
-                        b"pairing token required",
+                        b"update the KeyDeck app on the phone",
                         false,
                     )?;
                     return Ok(());
                 }
-                let Some(slot) = PhoneSlot::claim(&services.phone_connected) else {
-                    (services.log)(&format!(
-                        "[ws] refused {}: another phone is connected",
-                        peer.ip()
-                    ));
-                    send_bytes(
-                        &mut writer,
-                        409,
-                        "text/plain; charset=utf-8",
-                        b"another phone is connected",
-                        false,
-                    )?;
-                    return Ok(());
-                };
-                return websocket(&request, reader, writer, peer, services, slot);
+                return websocket(&request, reader, writer, peer, services, token);
             }
             _ => send_bytes(
                 &mut writer,
@@ -681,7 +682,7 @@ fn pair_page(port: u16, token: &str) -> String {
 <body>
   <div class="box">
     <h1>KeyDeck</h1>
-    <p>Scan with the KeyDeck Android app, or open the URL in a browser.</p>
+    <p>Scan with the KeyDeck Android app, or paste the URL into it.</p>
     <img src="/qr.png?ts={stamp}" alt="Pairing QR code">
     <br><code>{url}</code>
   </div>
@@ -690,13 +691,72 @@ fn pair_page(port: u16, token: &str) -> String {
     )
 }
 
+/// What the encrypted handshake gives a connection.
+enum Handshake {
+    /// The session keys and the receiver's proof to send back.
+    Ok(secure::Session, [u8; secure::MAC_LEN]),
+    /// Closed already (wrong token, garbage, timeout); nothing more to do.
+    Failed,
+}
+
+/// Protocol v2 handshake (see `secure.rs`): prove the token without sending
+/// it, then derive the session keys. `Err` means the socket failed.
+fn handshake(
+    reader: &mut BufReader<StopRead>,
+    writer: &mut TcpStream,
+    token: &[u8; 16],
+    peer: &str,
+    services: &Services,
+) -> io::Result<Handshake> {
+    let ns = secure::random_nonce().map_err(io::Error::other)?;
+    let mut hello = secure::SERVER_HELLO.to_vec();
+    hello.extend_from_slice(&ns);
+    ws::send_frame(writer, ws::OP_BINARY, &hello)?;
+
+    reader.get_mut().deadline = Some(Instant::now() + HANDSHAKE_TIMEOUT);
+    let reply = ws::recv_frame(reader);
+    reader.get_mut().deadline = None;
+    let expected_len = secure::CLIENT_AUTH.len() + secure::NONCE_LEN + secure::MAC_LEN;
+    let auth = match reply {
+        Some((ws::OP_BINARY, payload))
+            if payload.len() == expected_len && payload.starts_with(secure::CLIENT_AUTH) =>
+        {
+            payload
+        }
+        _ => {
+            (services.log)(&format!("[ws] dropped {peer}: no pairing handshake"));
+            let _ = ws::send_frame(
+                writer,
+                ws::OP_CLOSE,
+                &ws::close_payload(1002, "pairing handshake expected"),
+            );
+            return Ok(Handshake::Failed);
+        }
+    };
+    let nc = &auth[4..4 + secure::NONCE_LEN];
+    let proof = &auth[4 + secure::NONCE_LEN..];
+    if !secure::mac_eq(proof, &secure::client_mac(token, &ns, nc)) {
+        (services.log)(&format!("[ws] rejected client from {peer} (bad pairing token)"));
+        let _ = ws::send_frame(
+            writer,
+            ws::OP_CLOSE,
+            &ws::close_payload(secure::CLOSE_BAD_TOKEN, "pairing token rejected"),
+        );
+        return Ok(Handshake::Failed);
+    }
+    Ok(Handshake::Ok(
+        secure::Session::server(token, &ns, nc),
+        secure::server_mac(token, &ns, nc),
+    ))
+}
+
 fn websocket(
     request: &Request,
     mut reader: BufReader<StopRead>,
     mut writer: TcpStream,
     peer: SocketAddr,
     services: &Arc<Services>,
-    slot: PhoneSlot<'_>,
+    token: &str,
 ) -> io::Result<()> {
     let key = request.header("Sec-WebSocket-Key").unwrap_or("");
     let upgrade = request.header("Upgrade").unwrap_or("").to_ascii_lowercase();
@@ -709,6 +769,9 @@ fn websocket(
             false,
         );
     }
+    let Some(token) = secure::token_bytes(token) else {
+        return send_bytes(&mut writer, 500, "text/plain; charset=utf-8", b"bad token", false);
+    };
     let response = format!(
         "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
          Sec-WebSocket-Accept: {}\r\n\r\n",
@@ -719,14 +782,43 @@ fn websocket(
     let _ = writer.set_write_timeout(Some(Duration::from_secs(10)));
 
     let peer = peer.ip().to_string();
-    (services.log)(&format!("[ws] client connected from {peer}"));
+    let (session, server_proof) =
+        match handshake(&mut reader, &mut writer, &token, &peer, services)? {
+            Handshake::Ok(session, proof) => (session, proof),
+            Handshake::Failed => return Ok(()),
+        };
+    // Only a phone that proved the token takes the slot, so devices without
+    // it cannot lock the owner out.
+    let Some(slot) = PhoneSlot::claim(&services.phone_connected) else {
+        (services.log)(&format!("[ws] refused {peer}: another phone is connected"));
+        let _ = ws::send_frame(
+            &mut writer,
+            ws::OP_CLOSE,
+            &ws::close_payload(secure::CLOSE_BUSY, "another phone is connected"),
+        );
+        return Ok(());
+    };
+    let secure::Session {
+        send: send_channel,
+        recv: mut recv_channel,
+    } = session;
+    let mut proof = secure::SERVER_PROOF.to_vec();
+    proof.extend_from_slice(&server_proof);
+    ws::send_frame(&mut writer, ws::OP_BINARY, &proof)?;
+
+    (services.log)(&format!("[ws] client connected from {peer} (encrypted)"));
     services.deck.release_all();
 
-    let out = Arc::new(Mutex::new(writer));
+    // The socket and the send key share one lock, so frames leave in the
+    // order of their counters.
+    let out = Arc::new(Mutex::new(Writer {
+        stream: writer,
+        channel: send_channel,
+    }));
     let send_out = out.clone();
     let send: hub::SendFn = Arc::new(move |text: &str| {
-        let mut stream = send_out.lock().unwrap_or_else(|p| p.into_inner());
-        ws::send_frame(&mut *stream, ws::OP_TEXT, text.as_bytes())
+        let mut out = send_out.lock().unwrap_or_else(|p| p.into_inner());
+        out.send_sealed(text.as_bytes())
     });
     let mut client = session::Client::new(services.clone(), send);
 
@@ -747,15 +839,14 @@ fn websocket(
                     let idle = now.saturating_sub(Duration::from_millis(
                         last_seen.load(Ordering::SeqCst),
                     ));
-                    let stream = out.lock().unwrap_or_else(|p| p.into_inner());
+                    let mut out = out.lock().unwrap_or_else(|p| p.into_inner());
                     if idle > IDLE_TIMEOUT {
-                        let _ = stream.shutdown(Shutdown::Both);
+                        let _ = out.stream.shutdown(Shutdown::Both);
                         break;
                     }
                     if now >= next_ping {
                         next_ping = now + PING_INTERVAL;
-                        let mut stream = stream;
-                        let _ = ws::send_frame(&mut *stream, ws::OP_PING, b"");
+                        let _ = ws::send_frame(&mut out.stream, ws::OP_PING, b"");
                     }
                 }
             })
@@ -766,20 +857,43 @@ fn websocket(
         last_seen.store(started.elapsed().as_millis() as u64, Ordering::SeqCst);
         match opcode {
             ws::OP_CLOSE => {
-                let mut stream = out.lock().unwrap_or_else(|p| p.into_inner());
-                let _ = ws::send_frame(&mut *stream, ws::OP_CLOSE, b"");
+                let mut out = out.lock().unwrap_or_else(|p| p.into_inner());
+                let _ = ws::send_frame(&mut out.stream, ws::OP_CLOSE, b"");
                 break;
             }
             ws::OP_PING => {
-                let mut stream = out.lock().unwrap_or_else(|p| p.into_inner());
-                if ws::send_frame(&mut *stream, ws::OP_PONG, &payload).is_err() {
+                let mut out = out.lock().unwrap_or_else(|p| p.into_inner());
+                if ws::send_frame(&mut out.stream, ws::OP_PONG, &payload).is_err() {
                     break;
                 }
             }
-            ws::OP_TEXT => {
-                if let Ok(text) = std::str::from_utf8(&payload) {
+            ws::OP_BINARY => {
+                // A frame that does not open (modified, replayed, dropped or
+                // out of order) ends the session.
+                let Some(plain) = recv_channel.open(&payload) else {
+                    (services.log)(&format!("[ws] closing {peer}: frame failed to decrypt"));
+                    let mut out = out.lock().unwrap_or_else(|p| p.into_inner());
+                    let _ = ws::send_frame(
+                        &mut out.stream,
+                        ws::OP_CLOSE,
+                        &ws::close_payload(1008, "bad frame"),
+                    );
+                    break;
+                };
+                if let Ok(text) = std::str::from_utf8(&plain) {
                     client.handle(text);
                 }
+            }
+            ws::OP_TEXT => {
+                // Plain text is never accepted on an encrypted session.
+                (services.log)(&format!("[ws] closing {peer}: unencrypted frame"));
+                let mut out = out.lock().unwrap_or_else(|p| p.into_inner());
+                let _ = ws::send_frame(
+                    &mut out.stream,
+                    ws::OP_CLOSE,
+                    &ws::close_payload(1008, "encrypted frames only"),
+                );
+                break;
             }
             _ => {}
         }

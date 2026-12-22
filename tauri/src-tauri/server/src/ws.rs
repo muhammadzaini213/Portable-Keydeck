@@ -9,6 +9,7 @@ const WS_GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 pub const MAX_FRAME_LEN: u64 = 8192;
 
 pub const OP_TEXT: u8 = 0x1;
+pub const OP_BINARY: u8 = 0x2;
 pub const OP_CLOSE: u8 = 0x8;
 pub const OP_PING: u8 = 0x9;
 pub const OP_PONG: u8 = 0xA;
@@ -51,6 +52,13 @@ pub fn recv_frame(reader: &mut impl Read) -> Option<(u8, Vec<u8>)> {
         }
     }
     Some((opcode, payload))
+}
+
+/// Close frame payload: status code and a short reason.
+pub fn close_payload(code: u16, reason: &str) -> Vec<u8> {
+    let mut payload = code.to_be_bytes().to_vec();
+    payload.extend_from_slice(reason.as_bytes());
+    payload
 }
 
 /// Write one unmasked, final frame.

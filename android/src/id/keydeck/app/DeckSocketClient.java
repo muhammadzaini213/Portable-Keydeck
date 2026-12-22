@@ -16,7 +16,8 @@ import java.util.concurrent.Executors;
 
 /**
  * Minimal RFC 6455 WebSocket client for KeyDeck.
- * Sends JSON text frames ({"t":"k",...}) to the KeyDeck server.
+ * After the pairing handshake (see {@link SecureChannel}) every JSON message
+ * ({"t":"k",...}) travels as an encrypted binary frame, both ways.
  */
 final class DeckSocketClient implements DeckTransport {
 
@@ -26,6 +27,8 @@ final class DeckSocketClient implements DeckTransport {
     static final String REASON_PAIRING_REJECTED = "pairing rejected";
     /** Close reason: another phone is connected to the receiver. */
     static final String REASON_BUSY = "receiver busy";
+    /** Close reason: the receiver predates encryption (v1.0) and needs an update. */
+    static final String REASON_OLD_RECEIVER = "receiver outdated";
 
     private final Listener listener;
     private final SecureRandom random = new SecureRandom();
@@ -42,6 +45,8 @@ final class DeckSocketClient implements DeckTransport {
     private volatile boolean silentClose = false;
     private Socket socket;
     private OutputStream out;
+    /** Set once the handshake succeeded; data frames are sealed with it. */
+    private volatile SecureChannel channel;
 
     DeckSocketClient(Listener listener) {
         this.listener = listener;
@@ -70,7 +75,8 @@ final class DeckSocketClient implements DeckTransport {
             random.nextBytes(keyBytes);
             String key = Base64.encodeToString(keyBytes, Base64.NO_WRAP);
 
-            String request = "GET /ws?t=" + token + " HTTP/1.1\r\n"
+            // The token stays on the phone: it is proven in the handshake.
+            String request = "GET /ws?v=2 HTTP/1.1\r\n"
                     + "Host: " + host + ":" + port + "\r\n"
                     + "Upgrade: websocket\r\n"
                     + "Connection: Upgrade\r\n"
@@ -83,7 +89,8 @@ final class DeckSocketClient implements DeckTransport {
             String headers = readHeaders(in);
             if (!headers.startsWith("HTTP/1.1 101")) {
                 if (headers.startsWith("HTTP/1.1 401")) {
-                    reason = REASON_PAIRING_REJECTED;
+                    // Only v1.0 receivers answer 401: they want the token in the URL.
+                    reason = REASON_OLD_RECEIVER;
                 } else if (headers.startsWith("HTTP/1.1 409")) {
                     reason = REASON_BUSY;
                 } else {
@@ -91,6 +98,10 @@ final class DeckSocketClient implements DeckTransport {
                 }
                 throw new IOException(reason);
             }
+
+            reason = pair(in, SecureChannel.tokenBytes(token));
+            if (reason != null) throw new IOException(reason);
+            reason = "closed";
 
             listener.onSocketOpen();
 
@@ -111,6 +122,78 @@ final class DeckSocketClient implements DeckTransport {
         }
     }
 
+    /**
+     * Pairing handshake. Returns null when the session is set up, or the
+     * close reason when the receiver refused or could not prove the token.
+     */
+    private String pair(InputStream in, byte[] token) throws IOException, java.security.GeneralSecurityException {
+        Frame hello = readFrame(in);
+        if (hello == null || hello.opcode != 0x2 || hello.payload.length != 4 + SecureChannel.NONCE_LEN
+                || !SecureChannel.startsWith(hello.payload, SecureChannel.SERVER_HELLO)) {
+            return "handshake rejected";
+        }
+        byte[] ns = java.util.Arrays.copyOfRange(hello.payload, 4, hello.payload.length);
+        byte[] nc = new byte[SecureChannel.NONCE_LEN];
+        random.nextBytes(nc);
+        writeFrame(0x2, SecureChannel.clientAuth(token, ns, nc));
+
+        Frame reply = readFrame(in);
+        if (reply == null) return "connection closed during handshake";
+        if (reply.opcode == 0x8) {
+            int code = reply.closeCode();
+            if (code == SecureChannel.CLOSE_BAD_TOKEN) return REASON_PAIRING_REJECTED;
+            if (code == SecureChannel.CLOSE_BUSY) return REASON_BUSY;
+            return "handshake rejected";
+        }
+        if (reply.opcode != 0x2 || !SecureChannel.serverProofValid(token, ns, nc, reply.payload)) {
+            // Something answered that does not hold the token: not our receiver.
+            return "receiver not verified";
+        }
+        channel = SecureChannel.phone(token, ns, nc);
+        return null;
+    }
+
+    private static final class Frame {
+        final int opcode;
+        final byte[] payload;
+
+        Frame(int opcode, byte[] payload) {
+            this.opcode = opcode;
+            this.payload = payload;
+        }
+
+        int closeCode() {
+            return payload.length >= 2 ? ((payload[0] & 0xFF) << 8) | (payload[1] & 0xFF) : 0;
+        }
+    }
+
+    /** Reads one frame, skipping and answering pings. Null at end of stream. */
+    private Frame readFrame(InputStream in) throws IOException {
+        while (true) {
+            int first = in.read();
+            if (first < 0) return null;
+            int second = in.read();
+            if (second < 0) return null;
+            int opcode = first & 0x0F;
+            long length = second & 0x7F;
+            if (length == 126) {
+                length = ((in.read() & 0xFF) << 8) | (in.read() & 0xFF);
+            } else if (length == 127) {
+                length = 0;
+                for (int i = 0; i < 8; i++) {
+                    length = (length << 8) | (in.read() & 0xFF);
+                }
+            }
+            if (length < 0 || length > 16 * 1024 * 1024) throw new IOException("frame too large");
+            byte[] payload = length > 0 ? readFully(in, (int) length) : new byte[0];
+            if (opcode == 0x9) {
+                submitFrame(0xA, payload);
+                continue;
+            }
+            return new Frame(opcode, payload);
+        }
+    }
+
     private static String readHeaders(InputStream in) throws IOException {
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
         int matched = 0;
@@ -125,34 +208,24 @@ final class DeckSocketClient implements DeckTransport {
         return buffer.toString("UTF-8");
     }
 
-    /** Reads one server frame; replies to pings. Returns the opcode or -1. */
+    /** Reads one server frame and decrypts data. Returns the opcode or -1. */
     private int readServerFrame(InputStream in) throws IOException {
-        int first = in.read();
-        if (first < 0) return -1;
-        int second = in.read();
-        if (second < 0) return -1;
-
-        int opcode = first & 0x0F;
-        long length = second & 0x7F;
-        if (length == 126) {
-            length = ((in.read() & 0xFF) << 8) | (in.read() & 0xFF);
-        } else if (length == 127) {
-            length = 0;
-            for (int i = 0; i < 8; i++) {
-                length = (length << 8) | (in.read() & 0xFF);
-            }
-        }
-        byte[] payload = length > 0 ? readFully(in, (int) length) : new byte[0];
-
-        if (opcode == 0x9) {
-            submitFrame(0xA, payload);
-        } else if (opcode == 0x1) {
+        Frame frame = readFrame(in);
+        if (frame == null) return -1;
+        if (frame.opcode == 0x2) {
+            String text;
             try {
-                listener.onServerMessage(new String(payload, StandardCharsets.UTF_8));
+                text = new String(channel.open(frame.payload), StandardCharsets.UTF_8);
+            } catch (java.security.GeneralSecurityException exc) {
+                // Modified, replayed or out of order: the session is not trustworthy.
+                throw new IOException("bad frame from receiver");
+            }
+            try {
+                listener.onServerMessage(text);
             } catch (RuntimeException ignored) {
             }
         }
-        return opcode;
+        return frame.opcode;
     }
 
     private static byte[] readFully(InputStream in, int length) throws IOException {
@@ -233,7 +306,7 @@ final class DeckSocketClient implements DeckTransport {
     public void sendText(String text) {
         try {
             final byte[] payload = text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            writer.execute(() -> writeFrame(0x1, payload));
+            writer.execute(() -> writeSealed(payload));
         } catch (RuntimeException ignored) {
             // Executor shut down while closing.
         }
@@ -245,6 +318,21 @@ final class DeckSocketClient implements DeckTransport {
             writer.execute(() -> writeFrame(opcode, payload));
         } catch (RuntimeException ignored) {
             // Executor shut down while closing.
+        }
+    }
+
+    /** Encrypts and writes one message; dropped before the handshake is done. */
+    private void writeSealed(byte[] plaintext) {
+        SecureChannel session = channel;
+        if (session == null) return;
+        synchronized (writeLock) {
+            byte[] sealed;
+            try {
+                sealed = session.seal(plaintext);
+            } catch (java.security.GeneralSecurityException exc) {
+                return;
+            }
+            writeFrame(0x2, sealed);
         }
     }
 
@@ -289,6 +377,7 @@ final class DeckSocketClient implements DeckTransport {
         Socket sock = socket;
         socket = null;
         out = null;
+        channel = null;
         if (sock != null) {
             try {
                 sock.close();
