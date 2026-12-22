@@ -15,4 +15,5 @@
 - Tauri 2, one HTML file (`tauri/ui/index.html`), no npm toolchain. Window 920×700 (minimum 720×560).
 - **Start receiver** / **Stop** run the server in the same process; the window shows the pairing QR code and URL, stream status and the server log.
 - Language follows the PC, with an **EN | ID** switch at the top right; strings live in the `STRINGS` dictionary of `index.html`.
+- Content-Security-Policy (`tauri.conf.json`): only the app's own scripts and styles (Tauri adds nonces to the inline ones), images from the app and `data:` (the QR code), IPC as the only connection; no `eval`, no inline `style` attributes, no remote content. Text goes in with `textContent` or DOM nodes, never `innerHTML`.
 - Installers: `.deb`, `.rpm` (Linux), `.exe` (NSIS) and `.msi` (Windows), `.dmg` (macOS arm64 and x64). Not code-signed yet.
