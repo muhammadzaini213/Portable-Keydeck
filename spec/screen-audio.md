@@ -1,6 +1,6 @@
 # Screen, audio and display fit
 
-Code: `tauri/src-tauri/server/src/stream.rs`, `capture.rs`, `audio.rs`, `display.rs`; Android `ScreenStreamView`, `MainActivity`.
+Code: `tauri/src-tauri/server/src/stream.rs`, `capture.rs`, `audio.rs`, `display.rs`; Android `ScreenStreamView`, `JpegFrameDecoder`, `AudioPlayer`.
 
 ## Screen stream (`s`)
 

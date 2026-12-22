@@ -197,7 +197,7 @@ A tag build fails when `ANDROID_KEYSTORE_BASE64` is missing; pull requests and `
 ```text
 Portable-Keydeck/
 ├── android/                   # Native Android app (Java, no Gradle, API 21+)
-│   ├── src/id/keydeck/app/    # MainActivity, GamepadView, ScreenStreamView, TouchpadView, transports
+│   ├── src/id/keydeck/app/    # MainActivity (screens), KeyboardPanel, GamepadView, ScreenStreamView, transports
 │   ├── res/                   # Icon, strings, gold/dark theme
 │   ├── build.sh               # Build APK with Android build-tools directly
 │   └── AndroidManifest.xml
