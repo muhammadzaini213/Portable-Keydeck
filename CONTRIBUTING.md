@@ -45,7 +45,7 @@ cd android && ./build.sh
 ## Guidelines
 
 - **Keep dependencies out.** The server needs only a few small crates (`serde_json`, `base64`, `sha1_smol`, `qrcode`, `jpeg-encoder`, plus `libc` / `windows-sys` for OS calls), the Android app uses platform APIs plus the bundled ZXing core, and the receiver has no npm toolchain. Ask in an issue before adding a dependency.
-- **Keep the protocol in sync.** A change to a message type touches the server (`tauri/src-tauri/server/src/session.rs`), the Android app, the protocol table in `README.md` and the replay test in `tests/protocol/` together.
+- **Keep the protocol in sync.** A change to a message type touches the server (`tauri/src-tauri/server/src/session.rs`), the Android app, the protocol table in `README.md`, `spec/protocol.md` and the replay test in `tests/protocol/` together. The encryption lives in `server/src/secure.rs`, `android/.../SecureChannel.java` and `tests/protocol/parity.py`; a change to it updates all three and the shared test vectors in `secure.rs`.
 - **Mind every platform.** OS-specific code lives behind per-OS backends (`input/`, `capture.rs`, `audio.rs`, `display.rs`) and `cfg` guards, so the server builds and starts on Linux, Windows and macOS. CI runs the server tests on all of them.
 - **Write text in both languages.** Every user-facing string goes in English and Indonesian: Android in `android/res/values/strings.xml` with the same keys in `values-in/` and `values-id/`, the receiver window in the `STRINGS` dictionary in `tauri/ui/index.html`. Key caps and the server log stay English.
 - **Receiver window CSP.** `tauri/ui/index.html` runs under a strict Content-Security-Policy: no inline `style` attributes, no `innerHTML`, no remote scripts, fonts or images.

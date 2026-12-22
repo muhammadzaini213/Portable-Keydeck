@@ -36,7 +36,7 @@
 
 **Desktop receiver:** one installer per platform with the server built in (Rust, in the same process) — no Python, no terminal. The window starts the server and shows the pairing QR code, URL, stream status, and log.
 
-**Pairing safety:** every receiver start generates a random 128-bit pairing token and puts it in the QR code and URL. Only a phone with that token can open `/ws`; other devices on the network get HTTP 401. One phone at a time: while it is connected, a second one gets HTTP 409 until the first disconnects (a phone that leaves the network without closing is dropped after 15 s). The pairing page and QR are served to the PC only, `/status` never exposes the token, and restarting the receiver changes it — scan again.
+**Pairing safety and encryption:** every receiver start generates a random 128-bit pairing token and puts it in the QR code and URL. The token never goes over the network: the phone and the receiver prove to each other that they hold it, then encrypt and authenticate everything — keys, clicks, screen and audio — with AES-256-GCM and fresh keys per session. Devices without the token are rejected, and a modified or replayed frame ends the session. One phone at a time: while it is connected, a second one is refused until the first disconnects (a phone that leaves the network without closing is dropped after 15 s). The pairing page and QR are served to the PC only, `/status` never exposes the token, and restarting the receiver changes it — scan again.
 
 ## Download
 
@@ -98,7 +98,9 @@ The phone and the PC must be on the same Wi-Fi network (USB tethering works too)
 
 ## Protocol
 
-WebSocket text frames on `/ws?t=<token>`, one JSON message per frame. The token is the 32-character hex value in the pairing URL (`http://host:8090/?t=<token>`); it changes every time the receiver starts. Requests without the current token get HTTP 401 before the upgrade. `/status` reports the base URL without the token, and the pairing page (`/`, `/pair`, `/qr.png`) answers loopback requests only.
+WebSocket on `/ws`. The token is the 32-character hex value in the pairing URL (`http://host:8090/?t=<token>`); it changes every time the receiver starts and is never sent. After the upgrade the receiver sends a nonce, the phone answers with an HMAC-SHA256 proof over both nonces, and the receiver proves itself back; both then derive one AES-256-GCM key per direction with HKDF. Every message below is one JSON object, encrypted in one binary frame; plain text frames close the connection. The full handshake is in [spec/protocol.md](spec/protocol.md). `/status` reports the base URL without the token, and the pairing page (`/`, `/pair`, `/qr.png`) answers loopback requests only.
+
+> Phone app and receiver must both be v1.1.0 or newer: older apps sent the token in the URL and get HTTP 426 (“update the KeyDeck app”); a new app shows “update KeyDeck on the PC” for an older receiver.
 
 | Type | Content | Fields |
 | --- | --- | --- |
@@ -113,6 +115,8 @@ WebSocket text frames on `/ws?t=<token>`, one JSON message per frame. The token 
 | `v` | display fit | `w`, `h`: phone size in px; `0, 0` restores |
 | `g` | gamepad state | `m`: button mask, `x`, `y`: stick `-1..1` |
 | `reset` | release everything | — |
+
+Decrypted messages look like this:
 
 ```json
 {"t":"k","c":30,"d":1}

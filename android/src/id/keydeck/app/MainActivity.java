@@ -1530,8 +1530,10 @@ public class MainActivity extends Activity
                 showScanner();
                 return;
             }
-            setStatus(getString(DeckSocketClient.REASON_BUSY.equals(reason)
-                    ? R.string.status_busy : R.string.status_retrying), COLOR_BAD);
+            int status = R.string.status_retrying;
+            if (DeckSocketClient.REASON_BUSY.equals(reason)) status = R.string.status_busy;
+            if (DeckSocketClient.REASON_OLD_RECEIVER.equals(reason)) status = R.string.status_old_receiver;
+            setStatus(getString(status), COLOR_BAD);
             releaseAllHeld();
             frameBusy.set(false);
             stopAudio();

@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use keydeck_server::{Config, Logger, Server};
+use keydeck_server::{secure, Config, Logger, Server};
 
 fn protocol_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../tests/protocol")
@@ -39,69 +39,123 @@ fn http_get(port: u16, path: &str) -> String {
     String::from_utf8_lossy(&response).into_owned()
 }
 
-struct Ws(TcpStream);
-
-impl Ws {
-    fn connect(port: u16, token: &str) -> Ws {
-        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(5)))
-            .unwrap();
-        write!(
-            stream,
-            "GET /ws?t={token} HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
-             Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
-        )
+/// WebSocket upgrade on `/ws`; returns the stream after the 101 response.
+fn upgrade(port: u16, target: &str) -> TcpStream {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
-        let mut head = Vec::new();
-        let mut byte = [0u8; 1];
-        while !head.ends_with(b"\r\n\r\n") {
-            stream.read_exact(&mut byte).unwrap();
-            head.push(byte[0]);
-        }
-        let head = String::from_utf8(head).unwrap();
-        assert!(head.starts_with("HTTP/1.1 101"), "{head}");
-        assert!(
-            head.contains("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo="),
-            "{head}"
-        );
-        Ws(stream)
+    write!(
+        stream,
+        "GET {target} HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+    )
+    .unwrap();
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    while !head.ends_with(b"\r\n\r\n") {
+        stream.read_exact(&mut byte).unwrap();
+        head.push(byte[0]);
     }
+    let head = String::from_utf8(head).unwrap();
+    assert!(head.starts_with("HTTP/1.1 101"), "{head}");
+    assert!(
+        head.contains("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo="),
+        "{head}"
+    );
+    stream
+}
 
-    fn send(&mut self, opcode: u8, payload: &[u8]) {
-        let mask = [0x12u8, 0x34, 0x56, 0x78];
-        let mut frame = vec![0x80 | opcode];
-        if payload.len() < 126 {
-            frame.push(0x80 | payload.len() as u8);
-        } else {
-            frame.push(0x80 | 126);
-            frame.extend_from_slice(&(payload.len() as u16).to_be_bytes());
-        }
-        frame.extend_from_slice(&mask);
-        frame.extend(payload.iter().enumerate().map(|(i, b)| b ^ mask[i % 4]));
-        self.0.write_all(&frame).unwrap();
+fn send_raw(stream: &mut TcpStream, opcode: u8, payload: &[u8]) {
+    let mask = [0x12u8, 0x34, 0x56, 0x78];
+    let mut frame = vec![0x80 | opcode];
+    if payload.len() < 126 {
+        frame.push(0x80 | payload.len() as u8);
+    } else {
+        frame.push(0x80 | 126);
+        frame.extend_from_slice(&(payload.len() as u16).to_be_bytes());
     }
+    frame.extend_from_slice(&mask);
+    frame.extend(payload.iter().enumerate().map(|(i, b)| b ^ mask[i % 4]));
+    stream.write_all(&frame).unwrap();
+}
 
-    fn read_frame(&mut self) -> (u8, Vec<u8>) {
+/// Next frame that is not a keep-alive ping.
+fn read_raw(stream: &mut TcpStream) -> (u8, Vec<u8>) {
+    loop {
         let mut head = [0u8; 2];
-        self.0.read_exact(&mut head).unwrap();
+        stream.read_exact(&mut head).unwrap();
         let mut len = (head[1] & 0x7F) as usize;
         if len == 126 {
             let mut ext = [0u8; 2];
-            self.0.read_exact(&mut ext).unwrap();
+            stream.read_exact(&mut ext).unwrap();
             len = u16::from_be_bytes(ext) as usize;
+        } else if len == 127 {
+            let mut ext = [0u8; 8];
+            stream.read_exact(&mut ext).unwrap();
+            len = u64::from_be_bytes(ext) as usize;
         }
         let mut payload = vec![0u8; len];
-        self.0.read_exact(&mut payload).unwrap();
-        (head[0] & 0x0F, payload)
+        stream.read_exact(&mut payload).unwrap();
+        if head[0] & 0x0F != 0x9 {
+            return (head[0] & 0x0F, payload);
+        }
+    }
+}
+
+/// Close code of a close frame.
+fn close_code(frame: &(u8, Vec<u8>)) -> u16 {
+    assert_eq!(frame.0, 0x8, "expected a close frame, got opcode {}", frame.0);
+    u16::from_be_bytes([frame.1[0], frame.1[1]])
+}
+
+/// Sends the client's half of the pairing handshake with `token`; returns
+/// the server nonce, the client nonce and the server's reply frame.
+fn start_handshake(stream: &mut TcpStream, token: &str) -> ([u8; 16], [u8; 16], (u8, Vec<u8>)) {
+    let (op, hello) = read_raw(stream);
+    assert_eq!(op, 0x2);
+    assert_eq!(&hello[..4], secure::SERVER_HELLO);
+    let ns: [u8; 16] = hello[4..].try_into().unwrap();
+    let nc = [7u8; 16];
+    let key = secure::token_bytes(token).unwrap();
+    let mut auth = secure::CLIENT_AUTH.to_vec();
+    auth.extend_from_slice(&nc);
+    auth.extend_from_slice(&secure::client_mac(&key, &ns, &nc));
+    send_raw(stream, 0x2, &auth);
+    let reply = read_raw(stream);
+    (ns, nc, reply)
+}
+
+/// An encrypted phone session.
+struct Ws {
+    stream: TcpStream,
+    session: secure::Session,
+}
+
+impl Ws {
+    fn connect(port: u16, token: &str) -> Ws {
+        let mut stream = upgrade(port, "/ws?v=2");
+        let (ns, nc, (op, proof)) = start_handshake(&mut stream, token);
+        assert_eq!(op, 0x2, "handshake refused: {proof:?}");
+        assert_eq!(&proof[..4], secure::SERVER_PROOF);
+        let key = secure::token_bytes(token).unwrap();
+        assert!(secure::mac_eq(&proof[4..], &secure::server_mac(&key, &ns, &nc)));
+        Ws {
+            stream,
+            session: secure::Session::client(&key, &ns, &nc),
+        }
+    }
+
+    fn send_json(&mut self, text: &str) {
+        let sealed = self.session.send.seal(text.as_bytes()).unwrap();
+        send_raw(&mut self.stream, 0x2, &sealed);
     }
 
     fn close(mut self) {
-        self.send(0x8, b"");
-        // Skip keep-alive pings the server may have sent meanwhile.
+        send_raw(&mut self.stream, 0x8, b"");
         let opcode = loop {
-            let (opcode, _) = self.read_frame();
-            if opcode != 0x9 {
+            let (opcode, _) = read_raw(&mut self.stream);
+            if opcode != 0x2 {
                 break opcode;
             }
         };
@@ -190,10 +244,10 @@ fn replay_matches_python_server_events() {
             ws = Ws::connect(port, &token);
             continue;
         }
-        ws.send(0x1, line.as_bytes());
+        ws.send_json(line);
     }
-    ws.send(0x9, b"hi");
-    let (opcode, payload) = ws.read_frame();
+    send_raw(&mut ws.stream, 0x9, b"hi");
+    let (opcode, payload) = read_raw(&mut ws.stream);
     assert_eq!((opcode, payload.as_slice()), (0xA, &b"hi"[..]));
     ws.close();
     let events = wait_stable(&log_path);
@@ -216,7 +270,7 @@ fn stop_closes_open_connections() {
     let mut server = Server::start(config).expect("server starts");
     let token = server.token().to_string();
     let mut ws = Ws::connect(port, &token);
-    ws.send(0x1, br#"{"t":"k","c":30,"d":1}"#);
+    ws.send_json(r#"{"t":"k","c":30,"d":1}"#);
     let started = Instant::now();
     server.stop();
     assert!(
@@ -226,12 +280,24 @@ fn stop_closes_open_connections() {
     );
     let mut buf = [0u8; 16];
     assert!(
-        matches!(ws.0.read(&mut buf), Ok(0) | Err(_)),
+        matches!(ws.stream.read(&mut buf), Ok(0) | Err(_)),
         "connection still open after stop"
     );
 }
 
-fn ws_rejection(port: u16, target: &str) -> String {
+fn test_server() -> (Server, u16, String) {
+    let port = free_port();
+    let quiet: Logger = Arc::new(|_| {});
+    let mut config = Config::new(port, quiet);
+    config.bind = "127.0.0.1".into();
+    config.dry_run = true;
+    let server = Server::start(config).expect("server starts");
+    let token = server.token().to_string();
+    (server, port, token)
+}
+
+/// Full HTTP response to a WebSocket request that is refused before the upgrade.
+fn http_refusal(port: u16, target: &str) -> String {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
@@ -248,74 +314,101 @@ fn ws_rejection(port: u16, target: &str) -> String {
 }
 
 #[test]
-fn websocket_rejects_missing_or_wrong_pairing_token() {
-    let port = free_port();
-    let quiet: Logger = Arc::new(|_| {});
-    let mut config = Config::new(port, quiet);
-    config.bind = "127.0.0.1".into();
-    config.dry_run = true;
-    let mut server = Server::start(config).expect("server starts");
-    let token = server.token().to_string();
-
-    for target in ["/ws", "/ws?t=", "/ws?t=wrong", "/ws?t=00000000000000000000000000000000"] {
-        let response = ws_rejection(port, target);
-        assert!(response.starts_with("HTTP/1.1 401"), "{target}: {response}");
+fn old_apps_that_send_the_token_in_the_url_are_refused() {
+    let (mut server, port, token) = test_server();
+    for target in [format!("/ws?t={token}"), "/ws?t=".to_string()] {
+        let response = http_refusal(port, &target);
+        assert!(response.starts_with("HTTP/1.1 426"), "{target}: {response}");
         assert!(!response.contains("101 Switching Protocols"), "{response}");
     }
-
-    let ws = Ws::connect(port, &token);
-    ws.close();
     server.stop();
 }
 
 #[test]
-fn second_phone_is_refused_until_the_first_leaves() {
-    let port = free_port();
-    let quiet: Logger = Arc::new(|_| {});
-    let mut config = Config::new(port, quiet);
-    config.bind = "127.0.0.1".into();
-    config.dry_run = true;
-    let mut server = Server::start(config).expect("server starts");
-    let token = server.token().to_string();
-
-    let first = Ws::connect(port, &token);
-    let response = ws_rejection(port, &format!("/ws?t={token}"));
-    assert!(response.starts_with("HTTP/1.1 409"), "{response}");
-    assert!(!response.contains("101 Switching Protocols"), "{response}");
-
-    first.close();
-    // The slot frees as soon as the first connection's thread ends.
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        let response = ws_rejection_or_open(port, &token);
-        if response.starts_with("HTTP/1.1 101") {
-            break;
-        }
-        assert!(Instant::now() < deadline, "slot not freed: {response}");
-        thread::sleep(Duration::from_millis(50));
+fn wrong_token_is_rejected_in_the_handshake() {
+    let (mut server, port, _) = test_server();
+    for wrong in ["00000000000000000000000000000000", "ffffffffffffffffffffffffffffffff"] {
+        let mut stream = upgrade(port, "/ws?v=2");
+        let (_, _, reply) = start_handshake(&mut stream, wrong);
+        assert_eq!(close_code(&reply), secure::CLOSE_BAD_TOKEN);
     }
     server.stop();
 }
 
-/// Like `ws_rejection`, but returns as soon as the response head is read.
-fn ws_rejection_or_open(port: u16, token: &str) -> String {
-    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
-    write!(
-        stream,
-        "GET /ws?t={token} HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
-         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
-    )
-    .unwrap();
-    let mut head = Vec::new();
-    let mut byte = [0u8; 1];
-    while !head.ends_with(b"\r\n\r\n") {
-        if stream.read_exact(&mut byte).is_err() {
-            break;
+#[test]
+fn garbage_or_silence_instead_of_the_handshake_closes() {
+    let (mut server, port, _) = test_server();
+    let mut stream = upgrade(port, "/ws");
+    let (op, _) = read_raw(&mut stream);
+    assert_eq!(op, 0x2);
+    send_raw(&mut stream, 0x1, br#"{"t":"k","c":30,"d":1}"#);
+    assert_eq!(close_code(&read_raw(&mut stream)), 1002);
+
+    let mut stream = upgrade(port, "/ws");
+    let started = Instant::now();
+    let _hello = read_raw(&mut stream);
+    assert_eq!(close_code(&read_raw(&mut stream)), 1002);
+    assert!(started.elapsed() < Duration::from_secs(8), "{:?}", started.elapsed());
+    server.stop();
+}
+
+#[test]
+fn plaintext_and_tampered_frames_end_the_session() {
+    let (mut server, port, token) = test_server();
+    let mut ws = Ws::connect(port, &token);
+    send_raw(&mut ws.stream, 0x1, br#"{"t":"reset"}"#);
+    assert_eq!(close_code(&read_raw(&mut ws.stream)), 1008);
+
+    let mut ws = connect_retrying(port, &token);
+    let mut sealed = ws.session.send.seal(br#"{"t":"reset"}"#).unwrap();
+    sealed[3] ^= 0x40;
+    send_raw(&mut ws.stream, 0x2, &sealed);
+    assert_eq!(close_code(&read_raw(&mut ws.stream)), 1008);
+
+    // A replayed frame (valid once) is rejected the second time.
+    let mut ws = connect_retrying(port, &token);
+    let sealed = ws.session.send.seal(br#"{"t":"reset"}"#).unwrap();
+    send_raw(&mut ws.stream, 0x2, &sealed);
+    send_raw(&mut ws.stream, 0x2, &sealed);
+    assert_eq!(close_code(&read_raw(&mut ws.stream)), 1008);
+    server.stop();
+}
+
+/// Connect, retrying while the previous session still holds the slot.
+fn connect_retrying(port: u16, token: &str) -> Ws {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let mut stream = upgrade(port, "/ws?v=2");
+        let (ns, nc, (op, proof)) = start_handshake(&mut stream, token);
+        if op == 0x2 {
+            let key = secure::token_bytes(token).unwrap();
+            assert!(secure::mac_eq(&proof[4..], &secure::server_mac(&key, &ns, &nc)));
+            return Ws {
+                stream,
+                session: secure::Session::client(&key, &ns, &nc),
+            };
         }
-        head.push(byte[0]);
+        assert_eq!(close_code(&(op, proof)), secure::CLOSE_BUSY);
+        assert!(Instant::now() < deadline, "slot never freed");
+        thread::sleep(Duration::from_millis(50));
     }
-    String::from_utf8_lossy(&head).into_owned()
+}
+
+#[test]
+fn second_phone_is_refused_until_the_first_leaves() {
+    let (mut server, port, token) = test_server();
+    let first = Ws::connect(port, &token);
+
+    let mut second = upgrade(port, "/ws?v=2");
+    let (_, _, reply) = start_handshake(&mut second, &token);
+    assert_eq!(close_code(&reply), secure::CLOSE_BUSY);
+
+    // A device without the token cannot hold the slot: it fails the handshake.
+    let mut stranger = upgrade(port, "/ws?v=2");
+    let (_, _, reply) = start_handshake(&mut stranger, "00000000000000000000000000000000");
+    assert_eq!(close_code(&reply), secure::CLOSE_BAD_TOKEN);
+
+    first.close();
+    connect_retrying(port, &token).close();
+    server.stop();
 }

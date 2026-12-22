@@ -153,6 +153,7 @@ jobs:
         run: |
           git fetch --depth=1 origin 8f22e0b09f1834416a256f7f5420114ff56f46cd
           git show 8f22e0b09f1834416a256f7f5420114ff56f46cd:server.py > "$RUNNER_TEMP/server.py"
+          python3 -c "import cryptography" 2>/dev/null || python3 -m pip install --user cryptography
           (cd tauri/src-tauri && cargo build -p keydeck-server)
           python3 tests/protocol/parity.py --python-server "$RUNNER_TEMP/server.py" \
             --rust-server tauri/src-tauri/target/debug/keydeck-server
