@@ -13,6 +13,7 @@
     <string name="status_retrying">terputus · mencoba lagi…</string>
     <string name="status_busy">HP lain sedang terhubung · mencoba lagi…</string>
     <string name="status_old_receiver">perbarui KeyDeck di PC · mencoba lagi…</string>
+    <string name="status_searching">mencari PC di jaringan…</string>
     <string name="pairing_rejected">Token pairing ditolak - pindai ulang kode QR</string>
     <string name="stream_disconnected">terputus</string>
     <string name="stream_starting">layar PC · memulai…</string>

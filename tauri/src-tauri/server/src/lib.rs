@@ -9,9 +9,13 @@
 //!   binary frame (see `secure.rs` and spec/protocol.md); one phone at a time
 //! * `/status` - JSON status without the pairing token
 //! * `/`, `/pair` - pairing page with a QR code (`/qr.png`), loopback only
+//!
+//! UDP on the same port answers discovery requests from paired phones
+//! (`discovery.rs`).
 
 pub mod audio;
 pub mod capture;
+pub mod discovery;
 pub mod display;
 pub mod hub;
 pub mod input;
@@ -68,7 +72,8 @@ impl Config {
     }
 }
 
-fn generate_token() -> Result<String, String> {
+/// A new random 128-bit pairing token as 32 lowercase hex characters.
+pub fn generate_token() -> Result<String, String> {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).map_err(|e| format!("cannot generate pairing token: {e}"))?;
     let mut token = String::with_capacity(bytes.len() * 2);
@@ -148,6 +153,7 @@ pub struct Server {
     token: String,
     shutdown: Arc<AtomicBool>,
     accept: Option<JoinHandle<()>>,
+    discovery: Option<JoinHandle<()>>,
     connections: Arc<Connections>,
     stopped: bool,
 }
@@ -170,6 +176,8 @@ impl Server {
             Some(token) if !token.is_empty() => token,
             _ => generate_token()?,
         };
+        let token_raw =
+            secure::token_bytes(&token).ok_or_else(|| "invalid pairing token".to_string())?;
         let accept_token = Arc::new(token.clone());
 
         let deck = Deck::open(config.dry_run, config.event_log.as_deref(), log.clone())?;
@@ -214,6 +222,8 @@ impl Server {
                 })
                 .map_err(|e| e.to_string())?
         };
+        let discovery =
+            discovery::spawn(&config.bind, port, token_raw, shutdown.clone(), log.clone());
         let server = Server {
             services,
             port,
@@ -221,6 +231,7 @@ impl Server {
             token,
             shutdown,
             accept: Some(accept),
+            discovery,
             connections,
             stopped: false,
         };
@@ -288,6 +299,9 @@ impl Server {
             self.bind, self.port
         ));
         lines.push(format!(" Pairing URL      : {}", self.pairing_url()));
+        if self.discovery.is_some() {
+            lines.push(format!(" Discovery        : UDP {}", self.port));
+        }
         lines.push(format!(
             " Pairing page     : http://127.0.0.1:{}/pair",
             self.port
@@ -313,6 +327,9 @@ impl Server {
         self.shutdown.store(true, Ordering::SeqCst);
         if let Some(accept) = self.accept.take() {
             let _ = accept.join();
+        }
+        if let Some(discovery) = self.discovery.take() {
+            let _ = discovery.join();
         }
         let open: Vec<_> = self.connections.open.lock().unwrap().drain().collect();
         for (_, (stream, _)) in &open {

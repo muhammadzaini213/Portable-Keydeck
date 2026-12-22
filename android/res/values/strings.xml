@@ -14,6 +14,7 @@
     <string name="status_retrying">disconnected · retrying…</string>
     <string name="status_busy">another phone is connected · retrying…</string>
     <string name="status_old_receiver">update KeyDeck on the PC · retrying…</string>
+    <string name="status_searching">looking for the PC on the network…</string>
     <string name="pairing_rejected">Pairing token rejected - scan the QR code again</string>
     <string name="stream_disconnected">disconnected</string>
     <string name="stream_starting">PC screen · starting…</string>
