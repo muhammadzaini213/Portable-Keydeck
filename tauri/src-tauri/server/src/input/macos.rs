@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::ffi::c_void;
 
 use super::codes::mac_keycode;
+use super::padkeys::PadKeys;
 use super::Backend;
 
 #[repr(C)]
@@ -60,6 +61,7 @@ pub struct MacInput {
     keys_down: BTreeSet<u16>,
     buttons_down: BTreeSet<&'static str>,
     left_down: bool,
+    pad_keys: PadKeys,
 }
 
 /// Main display size in points.
@@ -109,6 +111,7 @@ impl MacInput {
             keys_down: BTreeSet::new(),
             buttons_down: BTreeSet::new(),
             left_down: false,
+            pad_keys: PadKeys::default(),
         })
     }
 }
@@ -179,7 +182,15 @@ impl Backend for MacInput {
         post(unsafe { CGEventCreateScrollWheelEvent(std::ptr::null(), 1, 1, steps) });
     }
 
+    /// macOS has no public virtual gamepad API.
+    fn gamepad(&mut self, mask: i64, x: f64, y: f64) {
+        for (key, down) in self.pad_keys.update(mask, x, y) {
+            self.key(key as i64, down);
+        }
+    }
+
     fn release_all(&mut self) {
+        self.gamepad(0, 0.0, 0.0);
         let (x, y) = current_pos();
         for key in std::mem::take(&mut self.keys_down) {
             key_event(key, false);

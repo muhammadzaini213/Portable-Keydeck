@@ -5,8 +5,8 @@
 //!
 //! Both halves are per-OS backends. Linux captures the output monitor with
 //! ffmpeg (PulseAudio protocol, also served by PipeWire) and routes through a
-//! null sink with PipeWire tools or pactl. Windows (WASAPI loopback) and macOS
-//! (ScreenCaptureKit) can plug in a [`RouteBackend`] and capture later.
+//! null sink with PipeWire tools or pactl. Windows and macOS capture the
+//! default output natively (`audio_native.rs`) and have no routing.
 
 use std::io::Read;
 use std::process::{Child, Stdio};
@@ -55,7 +55,7 @@ impl AudioRouter {
             if !cfg!(target_os = "linux") {
                 (
                     None,
-                    Some("audio capture/routing is Linux only (PipeWire/PulseAudio)".into()),
+                    Some("Linux only: PipeWire/PulseAudio".into()),
                 )
             } else if which("pw-cli").is_some()
                 && which("wpctl").is_some()
@@ -324,6 +324,9 @@ pub struct AudioStreamer {
 
 impl AudioStreamer {
     pub fn new(router: Arc<AudioRouter>) -> AudioStreamer {
+        #[cfg(any(windows, target_os = "macos"))]
+        let available = crate::audio_native::unavailable().is_none();
+        #[cfg(not(any(windows, target_os = "macos")))]
         let available = which("ffmpeg").is_some() && router.backend_name().is_some();
         AudioStreamer {
             router,
@@ -337,6 +340,15 @@ impl AudioStreamer {
         self.available
     }
 
+    #[cfg(any(windows, target_os = "macos"))]
+    pub fn describe(&self) -> String {
+        match crate::audio_native::unavailable() {
+            None => crate::audio_native::name().into(),
+            Some(why) => format!("unavailable ({why})"),
+        }
+    }
+
+    #[cfg(not(any(windows, target_os = "macos")))]
     pub fn describe(&self) -> String {
         match self.router.backend_name() {
             Some(name) if self.available => format!("ffmpeg ({name} monitor)"),
@@ -352,7 +364,15 @@ impl AudioStreamer {
         self.hub.subscribe(key, send, move || {
             thread::Builder::new()
                 .name("keydeck-audio".into())
-                .spawn(move || capture_loop(router, hub, child))
+                .spawn(move || {
+                    #[cfg(any(windows, target_os = "macos"))]
+                    {
+                        let _ = child;
+                        crate::audio_native::capture_loop(hub, router.log.clone())
+                    }
+                    #[cfg(not(any(windows, target_os = "macos")))]
+                    capture_loop(router, hub, child)
+                })
                 .expect("spawn audio thread")
         });
     }
@@ -378,13 +398,23 @@ pub(crate) fn stop_child(slot: &Mutex<Option<Child>>) {
     }
 }
 
+/// One `a` message with `chunk` of PCM16 at [`RATE`].
+pub(crate) fn payload(chunk: &[u8]) -> String {
+    format!(
+        "{{\"t\": \"a\", \"r\": {RATE}, \"d\": \"{}\"}}",
+        base64::engine::general_purpose::STANDARD.encode(chunk)
+    )
+}
+
+/// Linux capture: ffmpeg on the monitor of the current output.
+#[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
 fn capture_loop(router: Arc<AudioRouter>, hub: Arc<Hub>, slot: Arc<Mutex<Option<Child>>>) {
     let mut reader: Option<std::process::ChildStdout> = None;
     let mut source_key = String::new();
     let mut source = String::new();
     let mut source_at = Instant::now() - Duration::from_secs(60);
     let mut buffer = Vec::with_capacity(CHUNK);
-    while let Some(subscribers) = hub.snapshot() {
+    while let Some(subscribers) = hub.snapshot_or_stop(|| stop_child(&slot)) {
         // The default output can change; look it up again every 2 s.
         if source_at.elapsed() > Duration::from_secs(2) {
             source = router.monitor_source();
@@ -450,12 +480,8 @@ fn capture_loop(router: Arc<AudioRouter>, hub: Arc<Hub>, slot: Arc<Mutex<Option<
             thread::sleep(Duration::from_millis(200));
             continue;
         }
-        let payload = format!(
-            "{{\"t\": \"a\", \"r\": {RATE}, \"d\": \"{}\"}}",
-            base64::engine::general_purpose::STANDARD.encode(&buffer[..CHUNK])
-        );
+        let payload = payload(&buffer[..CHUNK]);
         buffer.drain(..CHUNK);
         hub.broadcast(&subscribers, &payload);
     }
-    stop_child(&slot);
 }

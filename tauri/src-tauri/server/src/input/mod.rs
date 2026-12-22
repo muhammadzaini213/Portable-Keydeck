@@ -2,13 +2,18 @@
 //! real input on this PC through a per-OS backend.
 //!
 //! * Linux: `/dev/uinput` devices (KeyDeck Keyboard, Mouse, Touch, Gamepad)
-//! * Windows: `SendInput`
+//! * Windows: `SendInput`, and a virtual Xbox 360 pad through ViGEmBus
 //! * macOS: Quartz `CGEvent`s
+//!
+//! Without a virtual gamepad (macOS, or Windows without ViGEmBus) the pad
+//! presses keyboard keys (`padkeys.rs`).
 //!
 //! [`Deck`] does the clamping and range checks shared by every backend, then
 //! hands the event to the backend.
 
 pub mod codes;
+#[cfg(any(windows, target_os = "macos", test))]
+mod padkeys;
 mod uinput;
 
 #[cfg(target_os = "macos")]
@@ -29,6 +34,8 @@ pub const KEYBOARD_NAME: &str = "KeyDeck Keyboard";
 pub const MOUSE_NAME: &str = "KeyDeck Mouse";
 pub const TOUCH_NAME: &str = "KeyDeck Touch";
 pub const GAMEPAD_NAME: &str = "KeyDeck Gamepad";
+#[cfg(any(windows, target_os = "macos"))]
+const GAMEPAD_AS_KEYS: &str = "keyboard keys";
 
 /// One platform's way to inject input. Values are already clamped by [`Deck`].
 pub trait Backend: Send {
@@ -79,7 +86,8 @@ fn py_max(a: f64, b: f64) -> f64 {
 pub struct Deck {
     backend: Mutex<Box<dyn Backend>>,
     pub description: &'static str,
-    pub has_gamepad: bool,
+    /// The virtual gamepad, or what stands in for it.
+    pub gamepad_name: Option<&'static str>,
 }
 
 impl Deck {
@@ -93,28 +101,29 @@ impl Deck {
             return Ok(Deck::with_backend(
                 Box::new(uinput::UinputDeck::new(sink, log)),
                 "event log (uinput logic)",
-                true,
+                Some(GAMEPAD_NAME),
             ));
         }
         if dry_run {
             return Ok(Deck::with_backend(
                 Box::new(NullBackend),
                 "dry-run",
-                cfg!(target_os = "linux"),
+                cfg!(target_os = "linux").then_some(GAMEPAD_NAME),
             ));
         }
         #[cfg(target_os = "linux")]
         {
             let deck = uinput::open_devices(log)?;
-            Ok(Deck::with_backend(Box::new(deck), "uinput", true))
+            Ok(Deck::with_backend(Box::new(deck), "uinput", Some(GAMEPAD_NAME)))
         }
         #[cfg(windows)]
         {
-            let _ = log;
+            let backend = windows::WindowsInput::new(&log);
+            let gamepad = backend.gamepad_name();
             Ok(Deck::with_backend(
-                Box::new(windows::WindowsInput::new()),
+                Box::new(backend),
                 "Windows SendInput",
-                false,
+                Some(gamepad),
             ))
         }
         #[cfg(target_os = "macos")]
@@ -126,7 +135,7 @@ impl Deck {
             Ok(Deck::with_backend(
                 Box::new(backend),
                 "macOS Quartz events",
-                false,
+                Some(GAMEPAD_AS_KEYS),
             ))
         }
         #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
@@ -139,12 +148,12 @@ impl Deck {
     pub fn with_backend(
         backend: Box<dyn Backend>,
         description: &'static str,
-        has_gamepad: bool,
+        gamepad_name: Option<&'static str>,
     ) -> Deck {
         Deck {
             backend: Mutex::new(backend),
             description,
-            has_gamepad,
+            gamepad_name,
         }
     }
 

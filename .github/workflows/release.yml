@@ -170,6 +170,15 @@ jobs:
         shell: bash
         run: npx --yes @tauri-apps/cli@^2 build
 
+      # The audio tap functions only exist from macOS 14.2: they must stay
+      # weakly linked, or the receiver does not start on older systems.
+      - name: Check weak linking of the audio tap
+        if: startsWith(matrix.name, 'macos')
+        shell: bash
+        run: |
+          nm -m tauri/src-tauri/target/release/keydeck | grep AudioHardwareCreateProcessTap | tee tap.txt
+          grep -q "weak external" tap.txt
+
       - name: Collect bundles
         shell: bash
         run: |
