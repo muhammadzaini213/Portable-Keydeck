@@ -1,6 +1,6 @@
 [package]
 name = "keydeck"
-version = "1.2.0"
+version = "1.2.1"
 description = "KeyDeck receiver (keyboard, touchpad, screen and audio stream from your phone)"
 edition = "2021"
 
