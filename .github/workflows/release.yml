@@ -70,9 +70,11 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;34.0.0" "platforms;android-34"
 
-      # Optional: store a keystore (base64) in the ANDROID_KEYSTORE_BASE64 secret
-      # so every release is signed with the same key and installs as an update.
-      # The keystore must use alias "keydeck" and password "android" (see build.sh).
+      # Signing: the ANDROID_KEYSTORE_BASE64 secret holds the release keystore
+      # (base64), so every APK is signed with the same key and installs as an
+      # update. Its password and alias come from ANDROID_KEYSTORE_PASSWORD and
+      # ANDROID_KEY_ALIAS (defaults: android / keydeck). Pull requests and main
+      # fall back to a throwaway key; a tag build fails without the keystore.
       - name: Restore signing keystore
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -80,6 +82,10 @@ jobs:
         run: echo "$KEYSTORE_B64" | base64 -d > android/debug.keystore
 
       - name: Build APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_REQUIRE_KEYSTORE: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '0' }}
         run: bash android/build.sh
 
       - name: Upload artifact
