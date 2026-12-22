@@ -8,6 +8,7 @@
 - Header: connection status, **SCREEN**, **GAMEPAD**, **⋮** settings, **PAIR**.
 - Settings: click sound (off by default), vibration (on by default), touchpad sensitivity, language (**Follow phone** / **English** / **Bahasa Indonesia**; applies at once and reconnects). Stored in shared preferences.
 - Fullscreen stream follows phone rotation; only the status bar is hidden.
+- Code (`src/id/keydeck/app/`): `MainActivity` holds the three screens (scanner, deck, gamepad) and the connection; `KeyboardPanel` the keyboard, `SettingsDialog` and `TapFeedback` the settings, `AudioPlayer` and `JpegFrameDecoder` the incoming streams, `PairingAddress` URL parsing, `Ui` and `Prefs` the shared colours, view builders and preference names; `DeckSocketClient` and `SecureChannel` the transport.
 - Strings in `res/values/` with the same keys in `values-in/` and `values-id/`.
 
 ## Desktop receiver (`tauri/`)

@@ -1,6 +1,6 @@
 # Pairing
 
-Code: `tauri/src-tauri/server/src/lib.rs` (`generate_token`, handshake, routing), `secure.rs`, `net.rs` (pairing URL), `qr.rs`; Android `MainActivity.parsePairingToken`, `SecureChannel`.
+Code: `tauri/src-tauri/server/src/lib.rs` (`generate_token`, handshake, routing), `secure.rs`, `net.rs` (pairing URL), `qr.rs`; Android `PairingAddress`, `SecureChannel`.
 
 ## Token
 

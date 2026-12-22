@@ -1,0 +1,26 @@
+package id.keydeck.app;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+/** Shared-preference names. Everything the app remembers lives in one file. */
+final class Prefs {
+    static final String FILE = "keydeck";
+    static final String SERVER = "server";
+    static final String SENS = "sens";
+    static final String VIEW_MODE = "view_mode";
+    static final String AUDIO = "audio";
+    static final String AUDIO_ONLY = "audio_only";
+    static final String MODE = "mode";
+    static final String SOUND = "feedback_sound";
+    static final String VIBRATE = "feedback_vibrate";
+    /** "" follows the phone language; otherwise "en" or "in". */
+    static final String LANG = "language";
+
+    private Prefs() {
+    }
+
+    static SharedPreferences get(Context context) {
+        return context.getSharedPreferences(FILE, Context.MODE_PRIVATE);
+    }
+}
