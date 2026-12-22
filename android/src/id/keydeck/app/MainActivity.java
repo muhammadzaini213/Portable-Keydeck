@@ -1313,6 +1313,8 @@ public class MainActivity extends Activity
 
     @Override
     protected void onPause() {
+        // Only a connect made right before the next onResume may skip its reconnect.
+        skipNextResumeConnect = false;
         scannerView.stop();
         keyboard.releaseAllHeld();
         if (streamView != null) streamView.cancelGesture();
