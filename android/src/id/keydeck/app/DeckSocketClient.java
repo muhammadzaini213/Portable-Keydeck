@@ -271,8 +271,9 @@ final class DeckSocketClient implements DeckTransport {
     }
 
     @Override
-    public void sendStream(boolean on) {
-        sendText("{\"t\":\"s\",\"on\":" + (on ? 1 : 0) + "}");
+    public void sendStream(boolean on, boolean h264) {
+        sendText("{\"t\":\"s\",\"on\":" + (on ? 1 : 0)
+                + (on && h264 ? ",\"c\":[\"h264\",\"jpeg\"]" : "") + "}");
     }
 
     @Override

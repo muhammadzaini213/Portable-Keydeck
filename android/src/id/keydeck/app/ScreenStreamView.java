@@ -23,6 +23,9 @@ public class ScreenStreamView extends View {
         void onRightClick(float x, float y);
 
         void onScroll(int steps);
+
+        /** Where the PC screen sits in this view (for a video surface on top). */
+        void onFrameRect(Rect rect);
     }
 
     private static final int MODE_NONE = 0;
@@ -47,6 +50,9 @@ public class ScreenStreamView extends View {
     private Bitmap frame;
     private float aspect = 16f / 10f;
     private String hint;
+    /** A video surface on top shows the frames; draw no hint below it. */
+    private boolean videoActive;
+    private final Rect lastReported = new Rect();
 
     private int mode = MODE_NONE;
     private float downX, downY, lastX, lastY;
@@ -83,8 +89,19 @@ public class ScreenStreamView extends View {
 
     public void setAspect(int width, int height) {
         if (width > 0 && height > 0) {
-            aspect = (float) width / (float) height;
+            float value = (float) width / (float) height;
+            if (value != aspect) {
+                aspect = value;
+                updateGeometry();
+                invalidate();
+            }
         }
+    }
+
+    public void setVideoActive(boolean active) {
+        if (videoActive == active) return;
+        videoActive = active;
+        invalidate();
     }
 
     public void setHint(String value) {
@@ -145,6 +162,15 @@ public class ScreenStreamView extends View {
         float top = innerTop + (innerH - fitH) / 2f;
         drawRect.set(Math.round(left), Math.round(top),
                 Math.round(left + fitW), Math.round(top + fitH));
+        if (!drawRect.equals(lastReported)) {
+            lastReported.set(drawRect);
+            if (listener != null) {
+                final Rect copy = new Rect(drawRect);
+                post(() -> {
+                    if (listener != null) listener.onFrameRect(copy);
+                });
+            }
+        }
     }
 
     private float nx(float viewX) {
@@ -297,7 +323,9 @@ public class ScreenStreamView extends View {
         float radius = dp(18);
         canvas.drawRoundRect(panel, radius, radius, fillPaint);
 
-        if (frame != null && !drawRect.isEmpty()) {
+        if (videoActive) {
+            // The video surface covers drawRect.
+        } else if (frame != null && !drawRect.isEmpty()) {
             canvas.drawBitmap(frame, null, drawRect, bitmapPaint);
         } else {
             titlePaint.setTextSize(dp(15));

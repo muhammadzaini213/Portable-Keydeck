@@ -26,8 +26,8 @@ interface DeckTransport {
     /** Absolute pointer move in 0..1 screen coordinates; down: 1 press, 0 release, -1 move only. */
     void sendPointer(float x, float y, int down);
 
-    /** Ask the server to start or stop sending screen frames. */
-    void sendStream(boolean on);
+    /** Ask the server to start or stop sending screen frames; {@code h264} asks for H.264 first. */
+    void sendStream(boolean on, boolean h264);
 
     /** Ask the server to start or stop sending PC audio. */
     void sendAudio(boolean on);

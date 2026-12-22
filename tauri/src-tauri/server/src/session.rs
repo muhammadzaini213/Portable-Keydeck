@@ -10,6 +10,7 @@ use serde_json::{Map, Value};
 
 use crate::hub::SendFn;
 use crate::input::codes::button_code;
+use crate::stream::Codec;
 use crate::Services;
 
 /// Python's `bool(value)`.
@@ -89,15 +90,28 @@ impl Client {
         }
     }
 
-    fn set_stream(&mut self, on: bool) {
+    /// `"c"`: the codecs the phone can show, a name or a list in order of
+    /// preference. Phones without it get JPEG.
+    fn wanted_codec(msg: &Map<String, Value>) -> Codec {
+        let wants = |v: &Value| v.as_str().is_some_and(|s| s.eq_ignore_ascii_case("h264"));
+        match msg.get("c") {
+            Some(Value::Array(list)) if list.first().is_some_and(wants) => Codec::H264,
+            Some(v) if wants(v) => Codec::H264,
+            _ => Codec::Jpeg,
+        }
+    }
+
+    fn set_stream(&mut self, on: bool, codec: Codec) {
         let streamer = &self.services.streamer;
         if !streamer.available() {
             return;
         }
-        if on && !self.streaming {
+        if on {
+            // Asking again (a new codec, or the phone's decoder needs a
+            // keyframe) restarts the stream.
             self.streaming = true;
-            streamer.subscribe(self.key, self.send.clone());
-        } else if !on && self.streaming {
+            streamer.subscribe(self.key, self.send.clone(), codec);
+        } else if self.streaming {
             self.streaming = false;
             streamer.unsubscribe(self.key);
         }
@@ -185,7 +199,7 @@ impl Client {
                 };
                 deck.pointer(x, y, down);
             }
-            "s" => self.set_stream(truthy(msg.get("on"))),
+            "s" => self.set_stream(truthy(msg.get("on")), Self::wanted_codec(&msg)),
             "au" => self.set_audio(truthy(msg.get("on"))),
             "ao" => self.set_phone_only(truthy(msg.get("phone"))),
             "v" => {
@@ -230,6 +244,16 @@ mod tests {
 
     fn obj(v: Value) -> Map<String, Value> {
         v.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn phones_pick_h264_only_when_they_ask_for_it_first() {
+        let pick = |v: serde_json::Value| Client::wanted_codec(&obj(v));
+        assert_eq!(pick(json!({"t": "s", "on": 1})), Codec::Jpeg);
+        assert_eq!(pick(json!({"t": "s", "on": 1, "c": "h264"})), Codec::H264);
+        assert_eq!(pick(json!({"t": "s", "on": 1, "c": ["h264", "jpeg"]})), Codec::H264);
+        assert_eq!(pick(json!({"t": "s", "on": 1, "c": ["jpeg", "h264"]})), Codec::Jpeg);
+        assert_eq!(pick(json!({"t": "s", "on": 1, "c": 5})), Codec::Jpeg);
     }
 
     #[test]

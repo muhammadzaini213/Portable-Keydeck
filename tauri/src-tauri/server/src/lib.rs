@@ -288,6 +288,9 @@ impl Server {
             lines.push(" Virtual input    : macOS Quartz events".into());
         }
         lines.push(format!(" Screen stream    : {}", s.streamer.describe()));
+        if let Some(encoder) = s.streamer.h264_encoder() {
+            lines.push(format!(" H.264 stream     : ffmpeg {encoder}"));
+        }
         lines.push(format!(" Audio stream     : {}", s.audio.describe()));
         lines.push(format!(" Phone-only audio : {}", s.router.describe()));
         lines.push(format!(" Display resize   : {}", s.display.describe()));
@@ -358,12 +361,13 @@ fn status_json(s: &Services, port: u16, pairing_url: &str) -> String {
     let gamepad = cfg!(target_os = "linux").then_some(input::GAMEPAD_NAME);
     format!(
         "{{\"app\": \"keydeck\", \"port\": {port}, \"pairing_url\": {}, \"gamepad\": {}, \
-         \"screen_stream\": {}, \"audio_stream\": {}, \"display\": {}}}",
+         \"screen_stream\": {}, \"audio_stream\": {}, \"display\": {}, \"h264\": {}}}",
         py_json_str(pairing_url),
         py_json_opt(gamepad),
         py_json_str(&s.streamer.describe()),
         py_json_str(&s.audio.describe()),
         py_json_str(&s.display.describe()),
+        py_json_opt(s.streamer.h264_encoder()),
     )
 }
 

@@ -1,10 +1,12 @@
 # Screen, audio and display fit
 
-Code: `tauri/src-tauri/server/src/stream.rs`, `capture.rs`, `audio.rs`, `display.rs`; Android `ScreenStreamView`, `JpegFrameDecoder`, `AudioPlayer`.
+Code: `tauri/src-tauri/server/src/stream.rs`, `capture.rs`, `audio.rs`, `display.rs`; Android `ScreenStreamView`, `JpegFrameDecoder`, `H264Decoder`, `AudioPlayer`.
 
 ## Screen stream (`s`)
 
 - JPEG frames scaled to 800 px wide at 8 fps, sent as `f` messages to subscribed clients only.
+- H.264 when the phone asks for it (`c` in `s`) and ffmpeg has an encoder: `libx264` (all systems), `h264_videotoolbox` (macOS) or `h264_mf` (Windows), checked with `ffmpeg -encoders` at start. Up to 1280 px wide, 24 fps, Constrained Baseline, no B-frames, a keyframe every 2 s, about 4 Mbit/s at most (a still desktop needs far less). One `v` message per access unit; each unit is sent when the next one starts (one frame of delay). A new subscriber or a display-size change restarts the encoder, so the phone starts on a keyframe. If the encoder fails before its first frame, H.264 is turned off and the stream goes on as JPEG. Native capture (no ffmpeg) is JPEG only. `/status` shows the encoder in `h264`, and the banner in an `H.264 stream` line.
+- The phone decodes H.264 with MediaCodec onto a TextureView laid over the stream area (touches pass through to the stream view). It asks for H.264 when it has a decoder and **Screen stream** in ⋮ settings is **Smooth (H.264)** (the default); **Compatible (JPEG)** asks for JPEG. If no frame is shown 4 s after asking, or the decoder fails, the phone says so and uses JPEG until the app restarts. When it falls behind it drops frames up to the next keyframe.
 - With `ffmpeg` installed: x11grab (Linux), gdigrab (Windows), avfoundation (macOS). After 3 ffmpeg failures it falls back to native capture: X11, GDI or CoreGraphics (macOS needs Screen Recording permission).
 - The phone sends frames only while **SCREEN** is on; tap, drag, two-finger tap and two-finger drag on the stream become `p`, `b` and `w` messages.
 

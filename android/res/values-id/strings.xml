@@ -47,4 +47,8 @@
     <string name="settings_language">Bahasa</string>
     <string name="lang_system">Ikuti HP</string>
     <string name="btn_full">PENUH</string>
+    <string name="settings_video">Stream layar</string>
+    <string name="video_h264">Lancar (H.264)</string>
+    <string name="video_jpeg">Kompatibel (JPEG)</string>
+    <string name="video_fallback">H.264 tidak jalan di HP ini · memakai JPEG</string>
 </resources>

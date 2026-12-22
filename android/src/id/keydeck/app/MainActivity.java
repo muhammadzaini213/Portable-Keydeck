@@ -10,6 +10,8 @@ import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Point;
+import android.graphics.Rect;
+import android.graphics.SurfaceTexture;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -18,6 +20,8 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.Surface;
+import android.view.TextureView;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
@@ -47,13 +51,16 @@ import org.json.JSONObject;
 public class MainActivity extends Activity
         implements QrScannerView.Listener, ScreenStreamView.Listener, TouchpadView.Listener,
         GamepadView.Listener, View.OnClickListener, TextView.OnEditorActionListener,
-        DeckBridge.Callback, KeyboardPanel.Host, SettingsDialog.Host, JpegFrameDecoder.Sink {
+        DeckBridge.Callback, KeyboardPanel.Host, SettingsDialog.Host, JpegFrameDecoder.Sink,
+        H264Decoder.Listener, TextureView.SurfaceTextureListener {
 
     private static final int REQUEST_CAMERA = 1001;
     private static final long RECONNECT_DELAY_MS = 1500;
     /** Failed connects before the phone looks for the receiver on the LAN. */
     private static final int FAILS_BEFORE_SEARCH = 2;
     private static final int SEARCH_TIMEOUT_MS = 2500;
+    /** H.264 frames must reach the screen this soon, or the phone uses JPEG. */
+    private static final long VIDEO_WATCHDOG_MS = 4000;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
@@ -96,6 +103,23 @@ public class MainActivity extends Activity
     private TapFeedback feedback;
     private final AudioPlayer audioPlayer = new AudioPlayer();
     private final JpegFrameDecoder frameDecoder = new JpegFrameDecoder(this);
+    /** Null when the phone has no H.264 decoder. */
+    private H264Decoder videoDecoder;
+    private TextureView videoView;
+    private Surface videoSurface;
+    /** H.264 chosen in settings (default on when the phone can decode it). */
+    private boolean h264Wanted = true;
+    /** H.264 failed in this session: JPEG until the app restarts. */
+    private boolean h264Failed = false;
+    private volatile boolean videoShown = false;
+    private volatile int videoWidth;
+    private volatile int videoHeight;
+    private boolean videoPending = false;
+    /** H.264 was asked for; late video messages after a switch are ignored. */
+    private volatile boolean videoRequested = false;
+    private final Runnable videoWatchdog = () -> {
+        if (videoPending && !videoShown) onVideoError("no frame in time");
+    };
 
     private float sensitivity = 1.6f;
     private boolean dragOn = false;
@@ -162,6 +186,8 @@ public class MainActivity extends Activity
         gamepadMode = "gamepad".equals(prefs.getString(Prefs.MODE, "deck"));
         feedback = new TapFeedback(this);
         audioPlayer.setEnabled(audioOn);
+        h264Wanted = !"jpeg".equals(prefs.getString(Prefs.VIDEO, "h264"));
+        if (H264Decoder.supported()) videoDecoder = new H264Decoder(this);
 
         setContentView(buildUi());
         applyImmersive();
@@ -368,6 +394,16 @@ public class MainActivity extends Activity
         streamBox.addView(streamView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        // H.264 frames render on this surface, laid over the stream view's
+        // picture area; it takes no touches, so they reach the stream view.
+        // It stays laid out (a hidden TextureView gets no surface) and is
+        // transparent until the first frame.
+        videoView = new TextureView(this);
+        videoView.setSurfaceTextureListener(this);
+        videoView.setOpaque(false);
+        videoView.setAlpha(0f);
+        streamBox.addView(videoView, new FrameLayout.LayoutParams(0, 0));
+
         touchpadView = new TouchpadView(this);
         touchpadView.setListener(this);
         touchpadView.setSensitivity(sensitivity);
@@ -487,9 +523,33 @@ public class MainActivity extends Activity
         if (client != null) client.sendGamepad(mask, analogX, analogY);
     }
 
+    private boolean useH264() {
+        return videoDecoder != null && h264Wanted && !h264Failed;
+    }
+
     private void sendStream(boolean on) {
         DeckTransport client = this.client;
-        if (client != null) client.sendStream(on);
+        if (client == null) return;
+        boolean h264 = on && useH264();
+        videoRequested = h264;
+        client.sendStream(on, h264);
+        mainHandler.removeCallbacks(videoWatchdog);
+        videoPending = false;
+        if (h264) {
+            if (videoDecoder != null) videoDecoder.reset();
+            mainHandler.postDelayed(videoWatchdog, VIDEO_WATCHDOG_MS);
+        }
+    }
+
+    /** Clear the picture, JPEG or video. */
+    private void clearStreamFrame() {
+        if (streamView != null) {
+            streamView.clearFrame();
+            streamView.setVideoActive(false);
+        }
+        if (videoView != null) videoView.setAlpha(0f);
+        videoShown = false;
+        if (videoDecoder != null) videoDecoder.reset();
     }
 
     private void sendAudio(boolean on) {
@@ -779,7 +839,7 @@ public class MainActivity extends Activity
                 client.sendGamepad(gamepadView.getStateMask(),
                         gamepadView.getAnalogX(), gamepadView.getAnalogY());
             } else if (streamMode) {
-                client.sendStream(true);
+                sendStream(true);
                 if (streamView != null) streamView.setHint(getString(R.string.stream_starting));
             }
             if (!gamepadMode && audioOn) {
@@ -819,7 +879,7 @@ public class MainActivity extends Activity
             setStatus(getString(status), Ui.COLOR_BAD);
             if (streamView != null) {
                 streamView.cancelGesture();
-                streamView.clearFrame();
+                clearStreamFrame();
                 streamView.setHint(getString(R.string.stream_disconnected));
             }
             if (unreachable && ++failedConnects >= FAILS_BEFORE_SEARCH
@@ -880,6 +940,10 @@ public class MainActivity extends Activity
             } else if ("f".equals(type)) {
                 frameDecoder.submit(message.optString("d"),
                         message.optInt("w", 0), message.optInt("h", 0));
+            } else if ("v".equals(type) && videoDecoder != null && videoRequested) {
+                videoPending = true;
+                videoDecoder.submit(message.optString("d"),
+                        message.optInt("w", 0), message.optInt("h", 0));
             }
         } catch (Exception ignored) {
         }
@@ -889,6 +953,12 @@ public class MainActivity extends Activity
     @Override
     public void onFrame(final Bitmap bitmap, final int width, final int height) {
         mainHandler.post(() -> {
+            if (videoShown) {
+                // The receiver went back to JPEG.
+                if (videoView != null) videoView.setAlpha(0f);
+                if (streamView != null) streamView.setVideoActive(false);
+                videoShown = false;
+            }
             if (streamView != null && deckVisible) {
                 streamView.setAspect(width, height);
                 streamView.setFrame(bitmap);
@@ -896,6 +966,103 @@ public class MainActivity extends Activity
                 bitmap.recycle();
             }
         });
+    }
+
+    // ------------------------------------------------------------------
+    // H.264 video
+    // ------------------------------------------------------------------
+    @Override
+    public void onVideoFrame(final int width, final int height) {
+        // Decoder thread: only the first frame and size changes need the UI.
+        if (videoShown && width == videoWidth && height == videoHeight) return;
+        videoWidth = width;
+        videoHeight = height;
+        mainHandler.post(() -> {
+            if (!deckVisible || !streamMode || streamView == null) return;
+            streamView.setAspect(width, height);
+            if (videoShown) return;
+            videoShown = true;
+            mainHandler.removeCallbacks(videoWatchdog);
+            streamView.clearFrame();
+            streamView.setVideoActive(true);
+            videoView.setAlpha(1f);
+        });
+    }
+
+    /** H.264 does not work here: show JPEG for the rest of the session. */
+    @Override
+    public void onVideoError(final String why) {
+        mainHandler.post(() -> {
+            if (h264Failed) return;
+            h264Failed = true;
+            mainHandler.removeCallbacks(videoWatchdog);
+            clearStreamFrame();
+            if (videoDecoder != null) {
+                videoDecoder.release();
+                videoDecoder = null;
+            }
+            Toast.makeText(this, R.string.video_fallback, Toast.LENGTH_SHORT).show();
+            if (deckVisible && streamMode && !gamepadMode) sendStream(true);
+        });
+    }
+
+    @Override
+    public void onFrameRect(Rect rect) {
+        if (videoView == null) return;
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) videoView.getLayoutParams();
+        if (lp.width == rect.width() && lp.height == rect.height()
+                && lp.leftMargin == rect.left && lp.topMargin == rect.top) {
+            return;
+        }
+        lp.width = rect.width();
+        lp.height = rect.height();
+        lp.leftMargin = rect.left;
+        lp.topMargin = rect.top;
+        lp.gravity = Gravity.TOP | Gravity.START;
+        videoView.setLayoutParams(lp);
+    }
+
+    @Override
+    public void onSurfaceTextureAvailable(SurfaceTexture texture, int width, int height) {
+        videoSurface = new Surface(texture);
+        if (videoDecoder != null) videoDecoder.setSurface(videoSurface);
+    }
+
+    @Override
+    public void onSurfaceTextureSizeChanged(SurfaceTexture texture, int width, int height) {
+    }
+
+    @Override
+    public boolean onSurfaceTextureDestroyed(SurfaceTexture texture) {
+        if (videoDecoder != null) videoDecoder.setSurface(null);
+        if (videoSurface != null) videoSurface.release();
+        videoSurface = null;
+        return true;
+    }
+
+    @Override
+    public void onSurfaceTextureUpdated(SurfaceTexture texture) {
+    }
+
+    @Override
+    public boolean h264Available() {
+        return videoDecoder != null;
+    }
+
+    @Override
+    public boolean h264() {
+        return h264Wanted;
+    }
+
+    @Override
+    public void setH264(boolean on) {
+        if (h264Wanted == on) return;
+        h264Wanted = on;
+        Prefs.get(this).edit().putString(Prefs.VIDEO, on ? "h264" : "jpeg").apply();
+        if (deckVisible && streamMode && !gamepadMode && client != null) {
+            clearStreamFrame();
+            sendStream(true);
+        }
     }
 
     private void setStatus(String text, int dotColor) {
@@ -971,7 +1138,7 @@ public class MainActivity extends Activity
             if (streamFullscreen) setStreamFullscreen(false);
             if (streamView != null) {
                 streamView.cancelGesture();
-                streamView.clearFrame();
+                clearStreamFrame();
             }
             sendStream(false);
         } else {
@@ -1000,7 +1167,7 @@ public class MainActivity extends Activity
             if (streamFullscreen) setStreamFullscreen(false);
             if (streamView != null) {
                 streamView.cancelGesture();
-                streamView.clearFrame();
+                clearStreamFrame();
             }
             if (touchpadView != null) touchpadView.cancelGesture();
             sendStream(false);
@@ -1065,7 +1232,7 @@ public class MainActivity extends Activity
         if (touchpadView != null) touchpadView.cancelGesture();
         sendStream(false);
         if (streamFullscreen) setStreamFullscreen(false);
-        if (streamView != null) streamView.clearFrame();
+        clearStreamFrame();
         sendAudio(false);
         audioPlayer.stop();
         setDrag(false);
@@ -1171,7 +1338,9 @@ public class MainActivity extends Activity
         finder.shutdownNow();
         frameDecoder.shutdown();
         audioPlayer.shutdown();
-        if (streamView != null) streamView.clearFrame();
+        mainHandler.removeCallbacks(videoWatchdog);
+        if (videoDecoder != null) videoDecoder.release();
+        clearStreamFrame();
         if (scannerView != null) scannerView.release();
         super.onDestroy();
     }

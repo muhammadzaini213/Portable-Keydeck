@@ -24,6 +24,13 @@ final class SettingsDialog {
 
         /** Store a new sensitivity; returns the clamped value. */
         float setSensitivity(float value);
+
+        /** The phone can decode H.264. */
+        boolean h264Available();
+
+        boolean h264();
+
+        void setH264(boolean on);
     }
 
     private SettingsDialog() {
@@ -76,6 +83,23 @@ final class SettingsDialog {
         sensRow.addView(sensValue, new LinearLayout.LayoutParams(Ui.dp(ctx, 64), ViewGroup.LayoutParams.WRAP_CONTENT));
         sensRow.addView(sensUp, new LinearLayout.LayoutParams(Ui.dp(ctx, 48), ViewGroup.LayoutParams.WRAP_CONTENT));
         box.addView(sensRow);
+
+        if (host.h264Available()) {
+            box.addView(Ui.sectionLabel(ctx, R.string.settings_video));
+            RadioGroup video = new RadioGroup(ctx);
+            RadioButton smooth = new RadioButton(ctx);
+            smooth.setId(View.generateViewId());
+            smooth.setText(R.string.video_h264);
+            RadioButton compatible = new RadioButton(ctx);
+            compatible.setId(View.generateViewId());
+            compatible.setText(R.string.video_jpeg);
+            video.addView(smooth);
+            video.addView(compatible);
+            (host.h264() ? smooth : compatible).setChecked(true);
+            final int smoothId = smooth.getId();
+            video.setOnCheckedChangeListener((group, checkedId) -> host.setH264(checkedId == smoothId));
+            box.addView(video);
+        }
 
         box.addView(Ui.sectionLabel(ctx, R.string.settings_language));
         final String[] codes = {"", "en", "in"};

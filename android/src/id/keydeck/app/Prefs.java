@@ -12,6 +12,8 @@ final class Prefs {
     static final String AUDIO = "audio";
     static final String AUDIO_ONLY = "audio_only";
     static final String MODE = "mode";
+    /** Screen stream codec: "h264" (default, when the phone can decode it) or "jpeg". */
+    static final String VIDEO = "video";
     static final String SOUND = "feedback_sound";
     static final String VIBRATE = "feedback_vibrate";
     /** "" follows the phone language; otherwise "en" or "in". */

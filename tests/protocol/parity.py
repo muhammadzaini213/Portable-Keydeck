@@ -238,6 +238,8 @@ def normalize_status(text, port):
     status = json.loads(text)
     status.pop("bluetooth_name", None)
     status.pop("bluetooth_channel", None)
+    # Added after the Python server (H.264 encoder, v1.2.0).
+    status.pop("h264", None)
     # Python's json.dumps formatting, the same one the Rust server writes.
     return json.dumps(status).replace(str(port), "<port>")
 
@@ -285,7 +287,7 @@ def main():
 
     failed = False
     py_norm = normalize_status(py_status, py_port)
-    rs_raw = rs_status.replace(str(rs_port), "<port>")
+    rs_raw = normalize_status(rs_status, rs_port)
     if py_norm != rs_raw:
         failed = True
         print("FAIL: /status differs\n  python:", py_norm, "\n  rust:  ", rs_raw)
