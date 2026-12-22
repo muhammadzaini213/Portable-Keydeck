@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>KeyDeck Receiver</title>
 <style>
+  .card h2.log-title { margin-top: 6px; }
   :root {
     --bg: #1b1b1b;
     --panel: #2d2d2d;
@@ -117,7 +118,7 @@
       <h2 data-i18n="pairTitle">Pair your phone</h2>
       <div class="qr-wrap">
         <img id="qr" alt="Pairing QR code">
-        <div class="placeholder" id="qrPlaceholder" data-i18n-html="qrPlaceholder">
+        <div class="placeholder" id="qrPlaceholder" data-i18n-lines="qrPlaceholder">
           Start the receiver to get the pairing QR code.<br>
           Scan it with the KeyDeck Android app.
         </div>
@@ -133,7 +134,7 @@
       <div class="row"><span class="k" data-i18n="audioStream">Audio stream</span><span class="v" id="infoAudio">—</span></div>
       <div class="row"><span class="k" data-i18n="phoneAudio">Phone audio only</span><span class="v" data-i18n="phoneAudioValue">toggle in the Android app (OUT: PHONE ONLY)</span></div>
       <div class="row"><span class="k" data-i18n="displayFit">Display fit</span><span class="v" data-i18n="displayFitValue">automatic in fullscreen stream</span></div>
-      <h2 style="margin-top:6px" data-i18n="log">Log</h2>
+      <h2 class="log-title" data-i18n="log">Log</h2>
       <div class="log" id="log"></div>
     </div>
   </div>
@@ -145,7 +146,7 @@
       subtitle: 'PC receiver · keyboard, touchpad, screen & audio from your phone',
       port: 'Port', start: 'Start receiver', stop: 'Stop',
       pairTitle: 'Pair your phone',
-      qrPlaceholder: 'Start the receiver to get the pairing QR code.<br>Scan it with the KeyDeck Android app.',
+      qrPlaceholder: 'Start the receiver to get the pairing QR code.\nScan it with the KeyDeck Android app.',
       pairHint: 'Phone and PC on the same Wi-Fi network (or USB tethering). The QR and URL include a one-time pairing token — rescan after restarting the receiver.',
       statusTitle: 'Receiver status', address: 'Address', screenStream: 'Screen stream', audioStream: 'Audio stream',
       phoneAudio: 'Phone audio only', phoneAudioValue: 'toggle in the Android app (OUT: PHONE ONLY)',
@@ -158,7 +159,7 @@
       subtitle: 'Penerima PC · keyboard, touchpad, layar & audio dari HP Anda',
       port: 'Port', start: 'Mulai penerima', stop: 'Hentikan',
       pairTitle: 'Pasangkan HP Anda',
-      qrPlaceholder: 'Mulai penerima untuk mendapatkan kode QR.<br>Pindai dengan aplikasi Android KeyDeck.',
+      qrPlaceholder: 'Mulai penerima untuk mendapatkan kode QR.\nPindai dengan aplikasi Android KeyDeck.',
       pairHint: 'HP dan PC di jaringan Wi-Fi yang sama (atau USB tethering). QR dan URL berisi token pairing sekali pakai — pindai ulang setelah penerima dimulai ulang.',
       statusTitle: 'Status penerima', address: 'Alamat', screenStream: 'Stream layar', audioStream: 'Stream audio',
       phoneAudio: 'Audio hanya di HP', phoneAudioValue: 'atur di aplikasi Android (KELUAR: HP SAJA)',
@@ -203,10 +204,19 @@
     stateText.textContent = t(key);
   }
 
+  // Text with line breaks, without innerHTML (the window's CSP and safety).
+  function setLines(el, text) {
+    el.replaceChildren();
+    text.split('\n').forEach((line, i) => {
+      if (i) el.appendChild(document.createElement('br'));
+      el.appendChild(document.createTextNode(line));
+    });
+  }
+
   function applyLang() {
     document.documentElement.lang = lang;
     document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
-    document.querySelectorAll('[data-i18n-html]').forEach((el) => { el.innerHTML = t(el.dataset.i18nHtml); });
+    document.querySelectorAll('[data-i18n-lines]').forEach((el) => { setLines(el, t(el.dataset.i18nLines)); });
     document.getElementById('langEn').classList.toggle('on', lang === 'en');
     document.getElementById('langId').classList.toggle('on', lang === 'id');
     setState(stateKey);
