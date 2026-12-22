@@ -74,7 +74,9 @@ jobs:
       # (base64), so every APK is signed with the same key and installs as an
       # update. Its password and alias come from ANDROID_KEYSTORE_PASSWORD and
       # ANDROID_KEY_ALIAS (defaults: android / keydeck). Pull requests and main
-      # fall back to a throwaway key; a tag build fails without the keystore.
+      # fall back to a throwaway key; a tag build fails without the keystore,
+      # unless the repository variable ANDROID_ALLOW_THROWAWAY_KEY is "true"
+      # (until the secret exists; such an APK cannot update a properly signed one).
       - name: Restore signing keystore
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -85,7 +87,7 @@ jobs:
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_REQUIRE_KEYSTORE: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '0' }}
+          ANDROID_REQUIRE_KEYSTORE: ${{ startsWith(github.ref, 'refs/tags/v') && vars.ANDROID_ALLOW_THROWAWAY_KEY != 'true' && '1' || '0' }}
         run: bash android/build.sh
 
       - name: Upload artifact

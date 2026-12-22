@@ -190,7 +190,7 @@ gh secret set ANDROID_KEYSTORE_PASSWORD   # the password you chose
 gh secret set ANDROID_KEY_ALIAS --body keydeck
 ```
 
-A tag build fails when `ANDROID_KEYSTORE_BASE64` is missing; pull requests and `main` fall back to a throwaway key. Locally, `android/build.sh` reads the same `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD` variables (defaults `android` / `keydeck`) and uses `android/debug.keystore`.
+A tag build fails when `ANDROID_KEYSTORE_BASE64` is missing; pull requests and `main` fall back to a throwaway key. Until the keystore exists, the repository variable `ANDROID_ALLOW_THROWAWAY_KEY=true` lets a tag build use a throwaway key too; that APK cannot update, or be updated by, one signed with the real key, so say so in the release notes and delete the variable once the secrets are set. Locally, `android/build.sh` reads the same `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD` variables (defaults `android` / `keydeck`) and uses `android/debug.keystore`.
 
 ## Project structure
 
