@@ -1,6 +1,6 @@
 # Screen, audio and display fit
 
-Code: `tauri/src-tauri/server/src/stream.rs`, `capture.rs`, `audio.rs`, `display.rs`; Android `ScreenStreamView`, `JpegFrameDecoder`, `H264Decoder`, `AudioPlayer`.
+Code: `tauri/src-tauri/server/src/stream.rs`, `capture.rs`, `audio.rs`, `audio_native.rs`, `display.rs`; Android `ScreenStreamView`, `JpegFrameDecoder`, `H264Decoder`, `AudioPlayer`.
 
 ## Screen stream (`s`)
 
@@ -12,7 +12,11 @@ Code: `tauri/src-tauri/server/src/stream.rs`, `capture.rs`, `audio.rs`, `display
 
 ## Audio stream (`au`)
 
-- Linux only (PipeWire / PulseAudio tools): 16 kHz mono PCM16, 80 ms chunks (2560 bytes), sent as `a` messages.
+- 16 kHz mono PCM16, 80 ms chunks (2560 bytes), sent as `a` messages.
+- Linux: ffmpeg records the monitor of the current output (PipeWire / PulseAudio tools).
+- Windows and macOS (`audio_native.rs`): the default output through WASAPI loopback or a CoreAudio process tap, mixed to mono and averaged down to 16 kHz; no ffmpeg needed. The capture follows the default output within 2 s. An output device that also has inputs (some USB audio interfaces on macOS) is refused, because opening it would record its microphone. Windows sends nothing while the PC is silent.
+- macOS needs 14.6 or newer and the System Audio Recording permission (`Info.plist`); without the permission macOS delivers silence. CoreAudio is linked weakly (`build.rs`, checked on CI) so the receiver still starts on older systems.
+- The Windows and macOS paths are only compiled and unit-tested on CI, not tried on real machines yet.
 
 ## Phone-only audio (`ao`)
 

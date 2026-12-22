@@ -1,6 +1,6 @@
 # Gamepad
 
-Code: Android `GamepadView`; server `input/mod.rs`, `input/uinput.rs`; `retroarch/udev/KeyDeck Gamepad.cfg`, `scripts/keydeck-autoconfig.sh`.
+Code: Android `GamepadView`; server `input/mod.rs`, `input/uinput.rs`, `input/windows.rs`, `input/macos.rs`, `input/padkeys.rs`; `retroarch/udev/KeyDeck Gamepad.cfg`, `scripts/keydeck-autoconfig.sh`.
 
 ## Phone
 
@@ -14,5 +14,10 @@ Code: Android `GamepadView`; server `input/mod.rs`, `input/uinput.rs`; `retroarc
 
 ## PC
 
-- Linux only: a uinput device named `KeyDeck Gamepad` (vendor 7531 = `0x1D6B`, product 18244 = `0x4744`).
+- Linux: a uinput device named `KeyDeck Gamepad` (vendor 7531 = `0x1D6B`, product 18244 = `0x4744`).
 - RetroArch autoconfig profile: `KeyDeck-Gamepad-RetroArch.cfg` in each release. Renaming the device means updating that profile.
+- Windows: a virtual Xbox 360 pad through the ViGEmBus driver, plugged in while the receiver runs. △ ○ × □ = Y B A X, L/R = LB/RB, SELECT/START = Back/Start, plus D-pad and left stick. Without the driver the log says so and the pad presses keys.
+- macOS, and Windows without ViGEmBus: keyboard keys, the RetroArch defaults. × Z, ○ X, □ A, △ S, L Q, R W, SELECT right Shift, START Enter; the D-pad and the stick (past half way) press the arrow keys.
+- Fast-forward holds Space on every system.
+- `/status` and the banner name what is in use (`KeyDeck Gamepad`, `Xbox 360 pad (ViGEmBus)` or `keyboard keys`).
+- The Windows and macOS paths are only compiled and unit-tested on CI, not tried on real machines yet.

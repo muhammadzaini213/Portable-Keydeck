@@ -28,7 +28,7 @@
 
 **Screen stream and audio:** the PC sends H.264 video (24 fps, decoded in hardware on the phone; JPEG frames when ffmpeg or the phone cannot do H.264) and PCM audio to the phone — tap or drag the stream as an absolute pointer, or route all laptop audio to the phone only (PipeWire/PulseAudio).
 
-**Gamepad mode:** the MHFU Pad layout is built into the same app — send button and analog state to a `KeyDeck Gamepad` uinput device, with a RetroArch autoconfig profile.
+**Gamepad mode:** the MHFU Pad layout is built into the same app — send button and analog state to a `KeyDeck Gamepad` uinput device with a RetroArch autoconfig profile (Linux), a virtual Xbox 360 pad (Windows with ViGEmBus), or RetroArch's default keyboard keys (macOS, Windows without the driver).
 
 **Switch mid-session:** the GAMEPAD button in the header and the KEYDECK button on the gamepad layer swap modes without disconnecting — no reconnect, no lost session.
 
@@ -65,7 +65,8 @@ The phone and the PC must be on the same Wi-Fi network (USB tethering works too)
 
 - **Linux:** the receiver needs write access to `/dev/uinput`: `sudo usermod -aG input "$USER"`, then log out and back in (or install a udev rule).
 - **Windows:** allow KeyDeck through the firewall when Windows asks (port 8090).
-- **macOS:** allow **Accessibility** (input) and **Screen Recording** (screen stream) for KeyDeck in System Settings → Privacy & Security.
+- **Windows gamepad (optional):** install the [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) driver and restart the receiver for a virtual Xbox 360 pad; without it the gamepad presses keyboard keys.
+- **macOS:** allow **Accessibility** (input), **System Audio Recording** (audio) and **Screen Recording** (screen stream) for KeyDeck in System Settings → Privacy & Security.
 - **Linux tray:** the tray icon uses `libayatana-appindicator3` (the `.deb` and `.rpm` depend on it); GNOME shows it with the AppIndicator extension. Without a tray the window stays the only way in and closing it quits.
 - **Optional:** install `ffmpeg` for a faster screen stream (H.264 at 24 fps when ffmpeg has an H.264 encoder) and for audio (without it the receiver captures the screen natively); PipeWire or PulseAudio tools for audio; `xrandr` + `cvt` for display fit (Linux).
 
@@ -90,11 +91,12 @@ The phone and the PC must be on the same Wi-Fi network (USB tethering works too)
 | Feature | Linux | Windows | macOS |
 | --- | --- | --- | --- |
 | Keyboard + mouse input | uinput (`/dev/uinput`) | `SendInput` | Quartz (needs Accessibility) |
-| Gamepad (`KeyDeck Gamepad`) | uinput | no | no |
+| Gamepad | uinput (`KeyDeck Gamepad`) | Xbox 360 pad with the [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) driver, else keyboard keys | keyboard keys |
 | Screen stream | ffmpeg x11grab / native X11 | ffmpeg gdigrab / native GDI | ffmpeg avfoundation / native CoreGraphics (needs Screen Recording) |
 | H.264 stream (smooth, 24 fps) | ffmpeg libx264 | ffmpeg libx264 / Media Foundation | ffmpeg libx264 / VideoToolbox |
 | Wi-Fi WebSocket input | yes | yes | yes |
-| Audio stream + phone-only audio | PipeWire/PulseAudio | no | no |
+| Audio stream | PipeWire/PulseAudio (needs `ffmpeg`) | WASAPI loopback | CoreAudio tap (macOS 14.6+, needs System Audio Recording) |
+| Phone-only audio | PipeWire/PulseAudio | no | no |
 | Display fit in fullscreen | xrandr | no | no |
 | Tauri receiver window, tray, start at login | yes | yes | yes |
 

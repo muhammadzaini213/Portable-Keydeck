@@ -32,7 +32,13 @@ jpeg-encoder = { version = "0.7", default-features = false, features = ["std"] }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# PC audio capture: WASAPI loopback and CoreAudio process taps.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+cpal = "0.18"
+
 [target.'cfg(windows)'.dependencies]
+# Virtual Xbox 360 pad through the ViGEmBus driver.
+vigem-client = "0.1"
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_Graphics_Gdi",

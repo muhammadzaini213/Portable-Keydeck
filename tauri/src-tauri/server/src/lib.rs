@@ -14,6 +14,8 @@
 //! (`discovery.rs`).
 
 pub mod audio;
+#[cfg(any(windows, target_os = "macos", test))]
+mod audio_native;
 pub mod capture;
 pub mod discovery;
 pub mod display;
@@ -287,6 +289,12 @@ impl Server {
         } else {
             lines.push(" Virtual input    : macOS Quartz events".into());
         }
+        if !cfg!(target_os = "linux") {
+            lines.push(format!(
+                " Virtual gamepad  : {}",
+                s.deck.gamepad_name.unwrap_or("none")
+            ));
+        }
         lines.push(format!(" Screen stream    : {}", s.streamer.describe()));
         if let Some(encoder) = s.streamer.h264_encoder() {
             lines.push(format!(" H.264 stream     : ffmpeg {encoder}"));
@@ -358,12 +366,11 @@ impl Drop for Server {
 }
 
 fn status_json(s: &Services, port: u16, pairing_url: &str) -> String {
-    let gamepad = cfg!(target_os = "linux").then_some(input::GAMEPAD_NAME);
     format!(
         "{{\"app\": \"keydeck\", \"port\": {port}, \"pairing_url\": {}, \"gamepad\": {}, \
          \"screen_stream\": {}, \"audio_stream\": {}, \"display\": {}, \"h264\": {}}}",
         py_json_str(pairing_url),
-        py_json_opt(gamepad),
+        py_json_opt(s.deck.gamepad_name),
         py_json_str(&s.streamer.describe()),
         py_json_str(&s.audio.describe()),
         py_json_str(&s.display.describe()),

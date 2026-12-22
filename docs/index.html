@@ -353,7 +353,7 @@
     <div class="wrap">
       <div class="label">Platforms</div>
       <h2 class="title">What works where</h2>
-      <p class="lead">Linux has every feature. Windows and macOS cover keyboard, touchpad and screen over Wi-Fi.</p>
+      <p class="lead">Linux has every feature. On Windows and macOS the gamepad and audio are new and not tested on real machines yet.</p>
       <div class="card table">
         <table>
           <thead><tr><th>Feature</th><th>Linux</th><th>Windows</th><th>macOS</th></tr></thead>
@@ -361,8 +361,8 @@
             <tr><td>Keyboard + touchpad</td><td class="y">Yes</td><td class="y">Yes</td><td class="y">Yes</td></tr>
             <tr><td>Screen stream</td><td class="y">Yes</td><td class="y">Yes</td><td class="y">Yes</td></tr>
             <tr><td>Wi-Fi pairing</td><td class="y">Yes</td><td class="y">Yes</td><td class="y">Yes</td></tr>
-            <tr><td>Gamepad</td><td class="y">Yes</td><td class="n">Not yet</td><td class="n">Not yet</td></tr>
-            <tr><td>Audio to phone</td><td class="y">Yes</td><td class="n">Not yet</td><td class="n">Not yet</td></tr>
+            <tr><td>Gamepad</td><td class="y">Yes</td><td class="y">With ViGEmBus, else as keys</td><td class="y">As keyboard keys</td></tr>
+            <tr><td>Audio to phone</td><td class="y">Yes</td><td class="y">Yes</td><td class="y">macOS 14.6+</td></tr>
             <tr><td>Fit PC resolution to phone</td><td class="y">Yes</td><td class="n">Not yet</td><td class="n">Not yet</td></tr>
           </tbody>
         </table>
@@ -380,7 +380,7 @@
           <div class="label">Opening the installer</div>
           <ul>
             <li><b>Windows:</b> on the SmartScreen warning choose <i>More info → Run anyway</i>, and allow KeyDeck through the firewall.</li>
-            <li><b>macOS:</b> right-click the app and choose <i>Open</i>, then allow Accessibility and Screen Recording.</li>
+            <li><b>macOS:</b> right-click the app and choose <i>Open</i>, then allow Accessibility, Screen Recording and System Audio Recording.</li>
             <li><b>Android:</b> allow installing apps from this source when asked.</li>
           </ul>
         </div>
@@ -389,6 +389,7 @@
           <ul>
             <li><b>Linux input:</b> run <code class="k">sudo usermod -aG input $USER</code> once, then log out and back in.</li>
             <li><b>Audio and faster stream:</b> install <code class="k">ffmpeg</code> (optional).</li>
+            <li><b>Windows gamepad:</b> install the <a href="https://github.com/nefarius/ViGEmBus/releases">ViGEmBus</a> driver for a virtual Xbox 360 pad (optional).</li>
             <li><b>RetroArch:</b> copy <code class="k">KeyDeck-Gamepad-RetroArch.cfg</code> into <code class="k">~/.config/retroarch/autoconfig/udev/</code>.</li>
           </ul>
         </div>
