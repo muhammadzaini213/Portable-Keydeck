@@ -51,6 +51,9 @@ public class MainActivity extends Activity
 
     private static final int REQUEST_CAMERA = 1001;
     private static final long RECONNECT_DELAY_MS = 1500;
+    /** Failed connects before the phone looks for the receiver on the LAN. */
+    private static final int FAILS_BEFORE_SEARCH = 2;
+    private static final int SEARCH_TIMEOUT_MS = 2500;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
@@ -111,6 +114,14 @@ public class MainActivity extends Activity
     private String lastHost = null;
     private int lastPort = PairingAddress.DEFAULT_PORT;
     private String lastToken = null;
+    private int failedConnects = 0;
+    private boolean searching = false;
+    private final java.util.concurrent.ExecutorService finder =
+            java.util.concurrent.Executors.newSingleThreadExecutor(runnable -> {
+                Thread thread = new Thread(runnable, "keydeck-find");
+                thread.setDaemon(true);
+                return thread;
+            });
 
     private final Runnable reconnectRunnable = () -> {
         if (!deckVisible) return;
@@ -731,6 +742,7 @@ public class MainActivity extends Activity
     }
 
     private void connectToAddress(PairingAddress address) {
+        failedConnects = 0;
         lastHost = address.host;
         lastPort = address.port;
         lastToken = address.token;
@@ -760,6 +772,7 @@ public class MainActivity extends Activity
     public void onSocketOpen() {
         mainHandler.post(() -> {
             if (client == null) return;
+            failedConnects = 0;
             setStatus(getString(R.string.status_connected), Ui.COLOR_OK);
             client.sendReset();
             if (gamepadMode && gamepadView != null) {
@@ -795,16 +808,65 @@ public class MainActivity extends Activity
                 return;
             }
             int status = R.string.status_retrying;
-            if (DeckSocketClient.REASON_BUSY.equals(reason)) status = R.string.status_busy;
-            if (DeckSocketClient.REASON_OLD_RECEIVER.equals(reason)) status = R.string.status_old_receiver;
+            boolean unreachable = false;
+            if (DeckSocketClient.REASON_BUSY.equals(reason)) {
+                status = R.string.status_busy;
+            } else if (DeckSocketClient.REASON_OLD_RECEIVER.equals(reason)) {
+                status = R.string.status_old_receiver;
+            } else {
+                unreachable = true;
+            }
             setStatus(getString(status), Ui.COLOR_BAD);
             if (streamView != null) {
                 streamView.cancelGesture();
                 streamView.clearFrame();
                 streamView.setHint(getString(R.string.stream_disconnected));
             }
-            mainHandler.postDelayed(reconnectRunnable, RECONNECT_DELAY_MS);
+            if (unreachable && ++failedConnects >= FAILS_BEFORE_SEARCH
+                    && (failedConnects - FAILS_BEFORE_SEARCH) % 3 == 0) {
+                searchForReceiver();
+            } else {
+                mainHandler.postDelayed(reconnectRunnable, RECONNECT_DELAY_MS);
+            }
         });
+    }
+
+    /**
+     * The saved address stopped answering: ask the LAN whether the paired
+     * receiver moved (new IP, new port). Reconnects either way.
+     */
+    private void searchForReceiver() {
+        final String token = lastToken;
+        final int port = lastPort;
+        if (searching || token == null) {
+            mainHandler.postDelayed(reconnectRunnable, RECONNECT_DELAY_MS);
+            return;
+        }
+        searching = true;
+        setStatus(getString(R.string.status_searching), Ui.COLOR_WARN);
+        try {
+            finder.execute(() -> {
+                final ReceiverFinder.Found found =
+                        ReceiverFinder.find(SecureChannel.tokenBytes(token), port, SEARCH_TIMEOUT_MS);
+                mainHandler.post(() -> {
+                    searching = false;
+                    if (!deckVisible || !token.equals(lastToken)) return;
+                    if (found != null) {
+                        lastHost = found.host;
+                        lastPort = found.port;
+                        Prefs.get(this).edit().putString(Prefs.SERVER,
+                                new PairingAddress(found.host, found.port, token).url()).apply();
+                        connectSocket(found.host, found.port, token);
+                    } else {
+                        setStatus(getString(R.string.status_retrying), Ui.COLOR_BAD);
+                        mainHandler.postDelayed(reconnectRunnable, RECONNECT_DELAY_MS);
+                    }
+                });
+            });
+        } catch (RuntimeException exc) {
+            searching = false;
+            mainHandler.postDelayed(reconnectRunnable, RECONNECT_DELAY_MS);
+        }
     }
 
     @Override
@@ -1106,6 +1168,7 @@ public class MainActivity extends Activity
         sendAudio(false);
         if (gamepadView != null) gamepadView.clearInput();
         shutdownClient();
+        finder.shutdownNow();
         frameDecoder.shutdown();
         audioPlayer.shutdown();
         if (streamView != null) streamView.clearFrame();

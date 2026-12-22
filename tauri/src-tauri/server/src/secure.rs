@@ -33,6 +33,7 @@ pub const SERVER_PROOF: &[u8; 4] = b"KDS2";
 pub const TAG_LEN: usize = 16;
 
 const LABEL_CLIENT: &[u8] = b"keydeck-auth-c";
+const LABEL_DISCOVER: &[u8] = b"keydeck-discover";
 const LABEL_SERVER: &[u8] = b"keydeck-auth-s";
 const INFO_C2S: &[u8] = b"keydeck v2 c2s";
 const INFO_S2C: &[u8] = b"keydeck v2 s2c";
@@ -77,6 +78,11 @@ pub fn client_mac(token: &[u8; 16], ns: &[u8], nc: &[u8]) -> [u8; MAC_LEN] {
 /// The receiver's proof that it holds the token.
 pub fn server_mac(token: &[u8; 16], ns: &[u8], nc: &[u8]) -> [u8; MAC_LEN] {
     mac(token, LABEL_SERVER, ns, nc)
+}
+
+/// The receiver's answer to a discovery request (see `discovery.rs`).
+pub fn discovery_mac(token: &[u8; 16], nonce: &[u8]) -> [u8; MAC_LEN] {
+    mac(token, LABEL_DISCOVER, nonce, &[])
 }
 
 /// Constant-time comparison of two MACs.

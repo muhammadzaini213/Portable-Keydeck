@@ -35,6 +35,7 @@ final class SecureChannel {
 
     private static final byte[] LABEL_CLIENT = ascii("keydeck-auth-c");
     private static final byte[] LABEL_SERVER = ascii("keydeck-auth-s");
+    private static final byte[] LABEL_DISCOVER = ascii("keydeck-discover");
     private static final byte[] INFO_C2S = ascii("keydeck v2 c2s");
     private static final byte[] INFO_S2C = ascii("keydeck v2 s2c");
 
@@ -84,6 +85,19 @@ final class SecureChannel {
     synchronized byte[] open(byte[] sealed) throws GeneralSecurityException {
         recvCipher.init(Cipher.DECRYPT_MODE, recvKey, new GCMParameterSpec(128, nonce(recvCounter++)));
         return recvCipher.doFinal(sealed);
+    }
+
+    /** The receiver's discovery answer for this request nonce (first 16 bytes of the MAC). */
+    static byte[] discoveryProof(byte[] token, byte[] nonce) throws GeneralSecurityException {
+        byte[] mac = hmac(token, LABEL_DISCOVER, nonce);
+        byte[] out = new byte[16];
+        System.arraycopy(mac, 0, out, 0, out.length);
+        return out;
+    }
+
+    /** Constant-time comparison. */
+    static boolean equal(byte[] a, byte[] b) {
+        return MessageDigest.isEqual(a, b);
     }
 
     /** The 16 raw bytes of the 32-character hex pairing token. */

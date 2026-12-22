@@ -1,10 +1,11 @@
 # Protocol
 
-Code: `tauri/src-tauri/server/src/lib.rs` (HTTP, sessions), `ws.rs` (framing), `secure.rs` (handshake, encryption), `session.rs` (messages), `stream.rs`, `audio.rs`; Android `DeckSocketClient`, `SecureChannel`. Tests: `tauri/src-tauri/server/tests/protocol.rs`, `tests/protocol/`.
+Code: `tauri/src-tauri/server/src/lib.rs` (HTTP, sessions), `ws.rs` (framing), `secure.rs` (handshake, encryption), `discovery.rs` (LAN discovery), `session.rs` (messages), `stream.rs`, `audio.rs`; Android `DeckSocketClient`, `SecureChannel`, `ReceiverFinder`. Tests: `tauri/src-tauri/server/tests/protocol.rs`, `tests/protocol/`.
 
 ## Transport
 
 - HTTP/1.1 on one TCP port, `8090` by default, bound to `0.0.0.0`. The HTTP endpoints are plain; everything on the WebSocket is encrypted (see below).
+- UDP on the same port number answers discovery requests (below). If that UDP port is busy, discovery is off and the log says so; the rest works.
 - Only `GET` is served; other methods get `501`.
 - Each connection runs on its own thread; HTTP keep-alive is honoured. At most 16 connections are open at once; more are closed right after accept.
 
@@ -48,6 +49,17 @@ Keys: HKDF-SHA256 with salt `ns` ‖ `nc` and the token as input key material; i
 Frames: AES-256-GCM, nonce = 4 zero bytes ‖ frame counter (u64, big-endian), no associated data, 16-byte tag appended. Each direction counts from 0 and the counter is not sent, so a dropped, replayed, reordered or modified frame fails to open and ends the session (close code `1008`). Control frames (ping, pong, close) are not encrypted and carry no data.
 
 Test vectors (token `000102…0f`, `ns` = 16 × `0x11`, `nc` = 16 × `0x22`) are in `secure.rs` and computed independently with Python's `cryptography`; the Android `SecureChannel` gives the same bytes.
+
+## Discovery (UDP)
+
+A paired phone whose saved address stops answering looks for the receiver on the LAN, so a new IP address (DHCP, another network) or port does not need a new QR scan.
+
+- Request, phone → broadcast (every interface broadcast address and `255.255.255.255`) on the last known port: `KDD1 || nonce[16] || zero padding`, exactly 64 bytes. Sent every 500 ms for up to 2.5 s.
+- Answer, receiver → sender: `KDD2 || HMAC-SHA256(token, "keydeck-discover" || nonce)[0..16] || port (u16, big endian)`, 22 bytes. Any other datagram is ignored.
+- The phone accepts only an answer whose proof matches its saved token (constant-time compare), then connects to the sender's address and the given port and runs the normal handshake. It saves the new address.
+- The token never travels and a fresh nonce gives an unrelated proof, so a listener learns only that a KeyDeck receiver runs at that address (as a port scan would). The request is longer than the answer, so the receiver cannot amplify traffic.
+- The phone starts searching after 2 failed connects in a row and again after every 3 more; a busy receiver, an old receiver or a rejected token do not count.
+- Test vector: token `000102…0f`, nonce 16 × `0x33` → proof `c701eede12e29a138445fee1d8982278` (Rust test, Python, Android `SecureChannel`).
 
 ## Phone → PC messages
 

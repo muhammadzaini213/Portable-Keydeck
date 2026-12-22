@@ -4,13 +4,13 @@
 //! Also checks /status and that stop() frees the port.
 
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use keydeck_server::{secure, Config, Logger, Server};
+use keydeck_server::{discovery, secure, Config, Logger, Server};
 
 fn protocol_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../tests/protocol")
@@ -415,4 +415,44 @@ fn second_phone_is_refused_until_the_first_leaves() {
     first.close();
     connect_retrying(port, &token).close();
     server.stop();
+}
+
+/// One discovery request to the receiver's UDP port; the answer, if any.
+fn discover(port: u16, nonce: [u8; 16]) -> Option<Vec<u8>> {
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_millis(500)))
+        .unwrap();
+    let mut request = discovery::REQUEST_MAGIC.to_vec();
+    request.extend_from_slice(&nonce);
+    request.resize(discovery::REQUEST_LEN, 0);
+    let mut buf = [0u8; 128];
+    for _ in 0..3 {
+        socket.send_to(&request, ("127.0.0.1", port)).unwrap();
+        if let Ok((len, _)) = socket.recv_from(&mut buf) {
+            return Some(buf[..len].to_vec());
+        }
+    }
+    None
+}
+
+#[test]
+fn paired_phones_find_the_receiver_without_learning_the_token() {
+    let (mut server, port, token) = test_server();
+    let key = secure::token_bytes(&token).unwrap();
+    let reply = discover(port, [0x5a; 16]).expect("discovery answer");
+    assert_eq!(reply.len(), discovery::REPLY_LEN);
+    assert_eq!(&reply[..4], discovery::REPLY_MAGIC);
+    assert_eq!(&reply[4..20], &discovery::proof(&key, &[0x5a; 16]));
+    assert_eq!(&reply[20..], &port.to_be_bytes());
+    assert!(
+        !reply.windows(16).any(|w| w == key),
+        "the answer must not carry the token"
+    );
+    // A fresh nonce gives an unrelated proof.
+    let other = discover(port, [0x5b; 16]).unwrap();
+    assert_ne!(&other[4..20], &reply[4..20]);
+
+    server.stop();
+    assert!(discover(port, [0x5a; 16]).is_none(), "stop() ends discovery");
 }
