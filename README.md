@@ -34,7 +34,7 @@
 
 **Tap feedback and languages:** optional click sound and vibration on key, button and gamepad presses (sound off and vibration on by default). Both apps speak English and Indonesian: on the phone pick **Follow phone**, **English** or **Bahasa Indonesia** in ⋮ settings; the receiver window follows the PC language and has an **EN | ID** switch at the top right.
 
-**Desktop receiver:** one installer per platform with the server built in (Rust, in the same process) — no Python, no terminal. The window starts the server and shows the pairing QR code, URL, stream status, and log.
+**Desktop receiver:** one installer per platform with the server built in (Rust, in the same process) — no Python, no terminal. The window starts the server and shows the pairing QR code, URL, stream status, and log. A tray icon (Show, Start/Stop receiver, Quit) keeps it running: closing the window while the receiver runs hides it to the tray, and **Start with the computer** starts KeyDeck in the tray at login with the receiver on.
 
 **Pairing safety and encryption:** every receiver start generates a random 128-bit pairing token and puts it in the QR code and URL. The token never goes over the network: the phone and the receiver prove to each other that they hold it, then encrypt and authenticate everything — keys, clicks, screen and audio — with AES-256-GCM and fresh keys per session. Devices without the token are rejected, and a modified or replayed frame ends the session. One phone at a time: while it is connected, a second one is refused until the first disconnects (a phone that leaves the network without closing is dropped after 15 s). The pairing page and QR are served to the PC only, `/status` never exposes the token, and restarting the receiver changes it — scan again.
 
@@ -66,6 +66,7 @@ The phone and the PC must be on the same Wi-Fi network (USB tethering works too)
 - **Linux:** the receiver needs write access to `/dev/uinput`: `sudo usermod -aG input "$USER"`, then log out and back in (or install a udev rule).
 - **Windows:** allow KeyDeck through the firewall when Windows asks (port 8090).
 - **macOS:** allow **Accessibility** (input) and **Screen Recording** (screen stream) for KeyDeck in System Settings → Privacy & Security.
+- **Linux tray:** the tray icon uses `libayatana-appindicator3` (the `.deb` and `.rpm` depend on it); GNOME shows it with the AppIndicator extension. Without a tray the window stays the only way in and closing it quits.
 - **Optional:** install `ffmpeg` for a faster screen stream and for audio (without it the receiver captures the screen natively); PipeWire or PulseAudio tools for audio; `xrandr` + `cvt` for display fit (Linux).
 
 **RetroArch gamepad (optional):** copy `KeyDeck-Gamepad-RetroArch.cfg` from the release into `~/.config/retroarch/autoconfig/udev/` (or run `bash scripts/keydeck-autoconfig.sh` from a checkout).
@@ -94,7 +95,7 @@ The phone and the PC must be on the same Wi-Fi network (USB tethering works too)
 | Wi-Fi WebSocket input | yes | yes | yes |
 | Audio stream + phone-only audio | PipeWire/PulseAudio | no | no |
 | Display fit in fullscreen | xrandr | no | no |
-| Tauri receiver window | yes | yes | yes |
+| Tauri receiver window, tray, start at login | yes | yes | yes |
 
 ## Protocol
 

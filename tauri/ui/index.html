@@ -39,6 +39,8 @@
     outline: none;
   }
   input[type=number] { width: 92px; text-align: center; }
+  .check { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); cursor: pointer; }
+  .check input { width: 16px; height: 16px; padding: 0; accent-color: var(--accent); cursor: pointer; }
   button { cursor: pointer; transition: background .15s, border-color .15s; }
   button:hover:not(:disabled) { border-color: var(--accent); }
   button:disabled { opacity: .45; cursor: default; }
@@ -110,6 +112,7 @@
     <button class="primary" id="startBtn" data-i18n="start">Start receiver</button>
     <button class="danger" id="stopBtn" disabled data-i18n="stop">Stop</button>
     <div class="spacer"></div>
+    <label class="check" id="autostartLabel"><input id="autostart" type="checkbox"><span data-i18n="autostart">Start with the computer</span></label>
     <span class="hint" id="serverPath"></span>
   </div>
 
@@ -153,7 +156,9 @@
       displayFit: 'Display fit', displayFitValue: 'automatic in fullscreen stream',
       log: 'Log', ready: 'KeyDeck receiver ready. Press "Start receiver".',
       stopped: 'server stopped', starting: 'starting…', running: 'receiver running',
-      builtIn: 'built-in server', error: 'error'
+      builtIn: 'built-in server', error: 'error',
+      autostart: 'Start with the computer',
+      autostartTip: 'Starts KeyDeck in the tray when you log in, with the receiver running. Closing the window while the receiver runs keeps it in the tray.'
     },
     id: {
       subtitle: 'Penerima PC · keyboard, touchpad, layar & audio dari HP Anda',
@@ -166,7 +171,9 @@
       displayFit: 'Sesuaikan layar', displayFitValue: 'otomatis saat stream layar penuh',
       log: 'Log', ready: 'Penerima KeyDeck siap. Tekan "Mulai penerima".',
       stopped: 'server berhenti', starting: 'memulai…', running: 'penerima berjalan',
-      builtIn: 'server bawaan', error: 'galat'
+      builtIn: 'server bawaan', error: 'galat',
+      autostart: 'Mulai bersama komputer',
+      autostartTip: 'Menjalankan KeyDeck di tray saat Anda masuk, dengan penerima aktif. Menutup jendela saat penerima berjalan membuatnya tetap di tray.'
     }
   };
   function pickLang() {
@@ -222,6 +229,8 @@
     setState(stateKey);
     if (serverPath.textContent) serverPath.textContent = t('builtIn');
     if (logBox.dataset.ready === '1') logBox.textContent = t('ready');
+    document.getElementById('autostartLabel').title = t('autostartTip');
+    invoke('set_tray_language', { lang }).catch(() => {});
   }
 
   function setLang(value) {
@@ -318,8 +327,23 @@
   });
 
   listen('server-log', (event) => appendLog(event.payload));
+  // The tray can start and stop the receiver too.
   listen('server-state', (event) => {
     if (!event.payload && running) setRunning(false);
+    if (event.payload && !running) {
+      lastQrAt = 0;
+      setRunning(true);
+    }
+  });
+
+  const autostartBox = document.getElementById('autostart');
+  autostartBox.addEventListener('change', async () => {
+    try {
+      autostartBox.checked = await invoke('set_autostart', { enabled: autostartBox.checked });
+    } catch (e) {
+      appendLog('[' + t('error') + '] ' + e);
+      autostartBox.checked = !autostartBox.checked;
+    }
   });
 
   window.addEventListener('beforeunload', () => {
@@ -333,6 +357,8 @@
     try {
       await invoke('server_location');
       serverPath.textContent = t('builtIn');
+      portInput.value = await invoke('get_port');
+      autostartBox.checked = await invoke('get_autostart');
       const isRunning = await invoke('server_running');
       if (isRunning) setRunning(true);
     } catch (e) {

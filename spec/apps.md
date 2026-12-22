@@ -14,7 +14,10 @@
 ## Desktop receiver (`tauri/`)
 
 - Tauri 2, one HTML file (`tauri/ui/index.html`), no npm toolchain. Window 920×700 (minimum 720×560).
-- **Start receiver** / **Stop** run the server in the same process; the window shows the pairing QR code and URL, stream status and the server log.
+- **Start receiver** / **Stop** run the server in the same process; the window shows the pairing QR code and URL, stream status and the server log. The port is remembered in `settings.json` in the app config folder (`id.keydeck.desktop`).
+- Tray icon (`main.rs`): **Show KeyDeck**, **Start receiver** / **Stop receiver**, **Quit**; left click shows the window where the system reports clicks. Entries follow the window's EN | ID switch. Closing the window while the receiver runs hides it to the tray (logged); closing it while stopped quits. Without a tray (no indicator support) the window behaves as before.
+- **Start with the computer** (window checkbox): login entry through `tauri-plugin-autostart` (Linux `~/.config/autostart/KeyDeck.desktop`, Windows `Run` registry value, macOS Launch Agent) that runs `keydeck --hidden`: no window, receiver started on the saved port. If the receiver cannot start, the window opens with the error.
+- The window is created hidden and shown after setup, so a `--hidden` start never flashes it.
 - Language follows the PC, with an **EN | ID** switch at the top right; strings live in the `STRINGS` dictionary of `index.html`.
 - Content-Security-Policy (`tauri.conf.json`): only the app's own scripts and styles (Tauri adds nonces to the inline ones), images from the app and `data:` (the QR code), IPC as the only connection; no `eval`, no inline `style` attributes, no remote content. Text goes in with `textContent` or DOM nodes, never `innerHTML`.
 - Installers: `.deb`, `.rpm` (Linux), `.exe` (NSIS) and `.msi` (Windows), `.dmg` (macOS arm64 and x64). Not code-signed yet.
