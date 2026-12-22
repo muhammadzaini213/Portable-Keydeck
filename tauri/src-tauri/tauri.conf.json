@@ -40,11 +40,6 @@
         "depends": [
           "libayatana-appindicator3-1"
         ]
-      },
-      "rpm": {
-        "depends": [
-          "libayatana-appindicator-gtk3"
-        ]
       }
     },
     "shortDescription": "KeyDeck receiver: keyboard, touchpad, screen and audio from your phone",

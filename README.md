@@ -67,7 +67,7 @@ The phone and the PC must be on the same Wi-Fi network (USB tethering works too)
 - **Windows:** allow KeyDeck through the firewall when Windows asks (port 8090).
 - **Windows gamepad (optional):** install the [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) driver and restart the receiver for a virtual Xbox 360 pad; without it the gamepad presses keyboard keys.
 - **macOS:** allow **Accessibility** (input), **System Audio Recording** (audio) and **Screen Recording** (screen stream) for KeyDeck in System Settings → Privacy & Security.
-- **Linux tray:** the tray icon uses `libayatana-appindicator3` (the `.deb` and `.rpm` depend on it); GNOME shows it with the AppIndicator extension. Without a tray the window stays the only way in and closing it quits.
+- **Linux tray:** the tray icon uses `libayatana-appindicator3` or `libappindicator3` (installed with the `.deb` and `.rpm`); GNOME shows it with the AppIndicator extension. Without a tray the window stays the only way in and closing it quits.
 - **Optional:** install `ffmpeg` for a faster screen stream (H.264 at 24 fps when ffmpeg has an H.264 encoder) and for audio (without it the receiver captures the screen natively); PipeWire or PulseAudio tools for audio; `xrandr` + `cvt` for display fit (Linux).
 
 **RetroArch gamepad (optional):** copy `KeyDeck-Gamepad-RetroArch.cfg` from the release into `~/.config/retroarch/autoconfig/udev/` (or run `bash scripts/keydeck-autoconfig.sh` from a checkout).
