@@ -39,6 +39,8 @@
     outline: none;
   }
   input[type=number] { width: 92px; text-align: center; }
+  button.small { padding: 7px 12px; font-size: 12.5px; align-self: flex-start; }
+  button.small.armed { border-color: var(--accent); color: var(--accent); }
   .check { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); cursor: pointer; }
   .check input { width: 16px; height: 16px; padding: 0; accent-color: var(--accent); cursor: pointer; }
   button { cursor: pointer; transition: background .15s, border-color .15s; }
@@ -127,7 +129,8 @@
         </div>
       </div>
       <div class="url" id="pairUrl">—</div>
-      <div class="hint" data-i18n="pairHint">Phone and PC on the same Wi-Fi network (or USB tethering). The QR and URL include a one-time pairing token — rescan after restarting the receiver.</div>
+      <button id="newCodeBtn" type="button" class="small" data-i18n="newCode">New pairing code</button>
+      <div class="hint" data-i18n="pairHint">Phone and PC on the same Wi-Fi network (or USB tethering). Scan once: the phone keeps the pairing code and finds the PC again after a restart or a new IP address. A new pairing code unpairs every phone.</div>
     </div>
 
     <div class="card">
@@ -150,7 +153,8 @@
       port: 'Port', start: 'Start receiver', stop: 'Stop',
       pairTitle: 'Pair your phone',
       qrPlaceholder: 'Start the receiver to get the pairing QR code.\nScan it with the KeyDeck Android app.',
-      pairHint: 'Phone and PC on the same Wi-Fi network (or USB tethering). The QR and URL include a one-time pairing token — rescan after restarting the receiver.',
+      pairHint: 'Phone and PC on the same Wi-Fi network (or USB tethering). Scan once: the phone keeps the pairing code and finds the PC again after a restart or a new IP address. A new pairing code unpairs every phone.',
+      newCode: 'New pairing code', newCodeConfirm: 'Click again: every phone must rescan',
       statusTitle: 'Receiver status', address: 'Address', screenStream: 'Screen stream', audioStream: 'Audio stream',
       phoneAudio: 'Phone audio only', phoneAudioValue: 'toggle in the Android app (OUT: PHONE ONLY)',
       displayFit: 'Display fit', displayFitValue: 'automatic in fullscreen stream',
@@ -165,7 +169,8 @@
       port: 'Port', start: 'Mulai penerima', stop: 'Hentikan',
       pairTitle: 'Pasangkan HP Anda',
       qrPlaceholder: 'Mulai penerima untuk mendapatkan kode QR.\nPindai dengan aplikasi Android KeyDeck.',
-      pairHint: 'HP dan PC di jaringan Wi-Fi yang sama (atau USB tethering). QR dan URL berisi token pairing sekali pakai — pindai ulang setelah penerima dimulai ulang.',
+      pairHint: 'HP dan PC di jaringan Wi-Fi yang sama (atau USB tethering). Cukup pindai sekali: HP menyimpan kode pairing dan menemukan PC lagi setelah dimulai ulang atau ganti alamat IP. Kode pairing baru memutus semua HP.',
+      newCode: 'Kode pairing baru', newCodeConfirm: 'Klik lagi: semua HP harus pindai ulang',
       statusTitle: 'Status penerima', address: 'Alamat', screenStream: 'Stream layar', audioStream: 'Stream audio',
       phoneAudio: 'Audio hanya di HP', phoneAudioValue: 'atur di aplikasi Android (KELUAR: HP SAJA)',
       displayFit: 'Sesuaikan layar', displayFitValue: 'otomatis saat stream layar penuh',
@@ -333,6 +338,31 @@
     if (event.payload && !running) {
       lastQrAt = 0;
       setRunning(true);
+    }
+  });
+
+  // Two clicks, so a stray click does not unpair the phone.
+  const newCodeBtn = document.getElementById('newCodeBtn');
+  let newCodeTimer = null;
+  newCodeBtn.addEventListener('click', async () => {
+    if (!newCodeBtn.classList.contains('armed')) {
+      newCodeBtn.classList.add('armed');
+      newCodeBtn.textContent = t('newCodeConfirm');
+      newCodeTimer = setTimeout(() => {
+        newCodeBtn.classList.remove('armed');
+        newCodeBtn.textContent = t('newCode');
+      }, 4000);
+      return;
+    }
+    clearTimeout(newCodeTimer);
+    newCodeBtn.classList.remove('armed');
+    newCodeBtn.textContent = t('newCode');
+    try {
+      await invoke('new_pairing_code');
+      lastQrAt = 0;
+      if (running) pollStatus();
+    } catch (e) {
+      appendLog('[' + t('error') + '] ' + e);
     }
   });
 
