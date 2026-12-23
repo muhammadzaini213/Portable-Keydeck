@@ -95,9 +95,20 @@ pub const KEY_ESC: u16 = 1;
 pub const KEY_SPACE: u16 = 57;
 pub const KEY_F10: u16 = 68;
 
-/// Keys the on-screen keyboard can send: 1..=68 (Esc to F10) plus these.
-const EXTRA_KEYS: [u16; 16] = [
+pub const KEY_SYSRQ: u16 = 99; // Print Screen
+pub const KEY_MUTE: u16 = 113;
+pub const KEY_VOLUMEDOWN: u16 = 114;
+pub const KEY_VOLUMEUP: u16 = 115;
+pub const KEY_NEXTSONG: u16 = 163;
+pub const KEY_PLAYPAUSE: u16 = 164;
+pub const KEY_PREVIOUSSONG: u16 = 165;
+
+/// Keys the phone can send: 1..=68 (Esc to F10) plus these. Print Screen and
+/// the media keys come from combo buttons on the DECK page.
+const EXTRA_KEYS: [u16; 23] = [
     87, 88, 97, 100, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 125, 126,
+    KEY_SYSRQ, KEY_MUTE, KEY_VOLUMEDOWN, KEY_VOLUMEUP, KEY_NEXTSONG, KEY_PLAYPAUSE,
+    KEY_PREVIOUSSONG,
 ];
 
 pub fn is_keyboard_key(code: i64) -> bool {
@@ -167,6 +178,7 @@ pub fn windows_vk(code: i64) -> Option<u16> {
         87 => 0x7A,
         88 => 0x7B,
         97 => 0xA3,
+        99 => 0x2C, // Print Screen
         100 => 0xA5,
         102 => 0x24,
         103 => 0x26,
@@ -179,13 +191,21 @@ pub fn windows_vk(code: i64) -> Option<u16> {
         110 => 0x2D,
         111 => 0x2E,
         125 => 0x5B,
+        113 => 0xAD, // mute
+        114 => 0xAE,
+        115 => 0xAF,
         126 => 0x5C,
+        163 => 0xB0, // next track
+        164 => 0xB3, // play/pause
+        165 => 0xB1, // previous track
         _ => return None,
     };
     Some(vk)
 }
 
-/// Linux key code -> macOS virtual key code (ANSI layout).
+/// Linux key code -> macOS virtual key code (ANSI layout). Print Screen is
+/// F13, its place on a Mac keyboard. Play/pause, next and previous have no
+/// virtual key code there and are ignored.
 #[allow(dead_code)]
 pub fn mac_keycode(code: i64) -> Option<u16> {
     let key = match code {
@@ -272,6 +292,10 @@ pub fn mac_keycode(code: i64) -> Option<u16> {
         108 => 125,
         103 => 126,
         110 => 114,
+        99 => 105,
+        113 => 74,
+        114 => 73,
+        115 => 72,
         126 => 54,
         _ => return None,
     };
@@ -283,21 +307,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn keyboard_key_set_matches_python() {
-        assert_eq!(keyboard_keys().count(), 68 + 16);
+    fn keyboard_key_set() {
+        assert_eq!(keyboard_keys().count(), 68 + 23);
         assert!(is_keyboard_key(57));
         assert!(!is_keyboard_key(69));
         assert!(!is_keyboard_key(0));
         assert!(is_keyboard_key(126));
+        assert!(is_keyboard_key(99));
+        assert!(is_keyboard_key(164));
+        assert!(!is_keyboard_key(116)); // Power
     }
 
     #[test]
     fn every_keyboard_key_maps_on_windows_and_macos() {
         for key in keyboard_keys() {
             assert!(windows_vk(key as i64).is_some(), "no VK for {key}");
-            assert!(
-                mac_keycode(key as i64).is_some(),
-                "no mac keycode for {key}"
+            let no_mac_key = [KEY_NEXTSONG, KEY_PLAYPAUSE, KEY_PREVIOUSSONG].contains(&key);
+            assert_eq!(
+                mac_keycode(key as i64).is_none(),
+                no_mac_key,
+                "mac keycode for {key}"
             );
         }
         assert_eq!(windows_vk(2), Some(0x31));
