@@ -7,6 +7,8 @@ import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.RelativeSizeSpan;
+import android.util.SparseArray;
+import android.util.SparseIntArray;
 import android.view.MotionEvent;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -200,8 +202,12 @@ final class KeyboardPanel {
         return false;
     }
 
-    /** What the keyboard calls a key, in capitals. */
-    static String label(int code) {
+    /** Key code -> name in capitals, for every key the app can send. */
+    private static final SparseArray<String> LABELS = new SparseArray<>();
+    /** Character -> key code, negative when it needs SHIFT (US layout). */
+    private static final SparseIntArray CHARS = new SparseIntArray();
+
+    static {
         List<List<KeyDef>> rows = new ArrayList<>(abcRows());
         rows.addAll(symRows());
         rows.add(controlStrip());
@@ -210,10 +216,29 @@ final class KeyboardPanel {
         for (List<KeyDef> row : rows) {
             for (KeyDef k : row) {
                 // needShift keys are labelled with their shifted symbol.
-                if (k.code == code && !k.needShift) return k.label.toUpperCase(java.util.Locale.ROOT);
+                if (k.code == 0 || k.needShift) continue;
+                if (LABELS.get(k.code) == null) {
+                    LABELS.put(k.code, k.label.toUpperCase(java.util.Locale.ROOT));
+                }
+                if (k.kind != KIND_KEY || k.alt == null) continue;
+                CHARS.put(k.label.charAt(0), k.code);
+                CHARS.put(k.alt.charAt(0), -k.code);
             }
         }
-        return "#" + code;
+        CHARS.put(' ', 57);
+    }
+
+    static boolean isKey(int code) {
+        return LABELS.get(code) != null;
+    }
+
+    static String label(int code) {
+        return LABELS.get(code, "#" + code);
+    }
+
+    /** Key that types a character, negative = with SHIFT, 0 = none. */
+    static int charKey(char c) {
+        return CHARS.get(c);
     }
 
     /** Shared bottom rows: SHIFT z..m BKSP, then layer/FN/space/enter. */
