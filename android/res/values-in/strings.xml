@@ -21,6 +21,7 @@
     <string name="touchpad_title">TOUCHPAD</string>
     <string name="touchpad_hint_move">seret = gerak · ketuk = klik</string>
     <string name="touchpad_hint_scroll">2 jari = gulir / klik kanan</string>
+    <string name="touchpad_hint_drag">ketuk 2x lalu geser = seret item</string>
     <string name="btn_gamepad">GAMEPAD</string>
     <string name="btn_pair">PASANG</string>
     <string name="btn_settings">⋮</string>

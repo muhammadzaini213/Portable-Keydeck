@@ -614,7 +614,22 @@ public class MainActivity extends Activity
 
     @Override
     public void onLeftClick() {
-        if (!streamMode) click("l");
+        if (streamMode) return;
+        // The click lifts a button locked by DRAG, so the lock ends with it.
+        if (dragOn) setDrag(false);
+        else click("l");
+    }
+
+    /** Tap and drag on the touchpad. */
+    @Override
+    public void onDragStart() {
+        if (!streamMode && !dragOn) sendButton("l", true);
+    }
+
+    @Override
+    public void onDragEnd() {
+        // Released in every mode: the touchpad may be going away.
+        if (!dragOn) sendButton("l", false);
     }
 
     @Override
@@ -877,6 +892,8 @@ public class MainActivity extends Activity
         mainHandler.post(() -> {
             if (!deckVisible) return;
             releaseHeldKeys();
+            if (touchpadView != null) touchpadView.cancelGesture();
+            setDrag(false);
             frameDecoder.reset();
             audioPlayer.stop();
             if (DeckSocketClient.REASON_PAIRING_REJECTED.equals(reason)) {

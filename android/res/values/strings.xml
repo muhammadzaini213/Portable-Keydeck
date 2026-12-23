@@ -23,6 +23,7 @@
     <string name="touchpad_title">TOUCHPAD</string>
     <string name="touchpad_hint_move">drag = move · tap = click</string>
     <string name="touchpad_hint_scroll">2-finger = scroll / right click</string>
+    <string name="touchpad_hint_drag">tap, then touch and drag = drag</string>
     <string name="btn_gamepad">GAMEPAD</string>
     <string name="btn_pair">PAIR</string>
     <string name="btn_settings">⋮</string>

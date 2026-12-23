@@ -78,6 +78,7 @@ The phone and the PC must be on the same Wi-Fi network (USB tethering works too)
 
 - **Keyboard:** ABC / SYM layers, FN row (F1–F12), sticky CTRL/ALT/SHIFT/SUPER, arrows, TAB/CAPS/HOME/END/INS/DEL, auto-shift symbols, repeat on BKSP/DEL.
 - **Header:** connection status, **SCREEN** (shows the PC screen in the top area, gold while on; tap again for the touchpad), **DECK** (combo buttons instead of the keyboard, gold while on), **GAMEPAD**, **⋮** settings and **PAIR**. Screen frames are sent only while SCREEN is on.
+- **Touchpad (SCREEN off):** drag = move the pointer, tap = left click, two taps = double click, tap then touch and drag = drag with the left button held, 2-finger tap = right click, 2-finger drag = scroll.
 - **DECK:** hold an empty slot to add a button: name, colour, and the keys, picked on the KeyDeck keyboard. A button holds its keys while you touch it. **LAYOUT** moves (drag) and edits (tap) buttons, **RESET** brings back the default ones, **DONE** closes. Buttons are saved on the phone.
 - **Settings (⋮):** click sound, vibration, touchpad sensitivity and language (**Follow phone** / **English** / **Bahasa Indonesia**; applies at once and reconnects). Also on the scan screen, top right.
 - **Screen stream:** tap = left click, drag = left drag, 2-finger tap = right click, 2-finger drag = scroll. **FULL** makes the stream fullscreen and follows phone rotation; **EXIT** or Back leaves. ⋮ settings → **Screen stream** picks **Smooth (H.264)** or **Compatible (JPEG)**.
