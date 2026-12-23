@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Artwork in the 512 px space of icon.png, scaled into the 66dp safe zone.
+     No outer frame: the launcher's own mask gives the icon its shape. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.145"
+        android:scaleY="0.145"
+        android:translateX="16.88"
+        android:translateY="13.4">
+        <!-- Tablet outline -->
+        <path
+            android:pathData="M119.5,148H392.5a20,20 0 0 1 20,20V346a20,20 0 0 1 -20,20H119.5a20,20 0 0 1 -20,-20V168a20,20 0 0 1 20,-20z"
+            android:strokeColor="#FED001"
+            android:strokeWidth="11" />
+        <!-- Keys -->
+        <path
+            android:fillColor="#FED001"
+            android:pathData="M126,167H147a8,8 0 0 1 8,8V192a8,8 0 0 1 -8,8H126a8,8 0 0 1 -8,-8V175a8,8 0 0 1 8,-8zM177,167H198a8,8 0 0 1 8,8V192a8,8 0 0 1 -8,8H177a8,8 0 0 1 -8,-8V175a8,8 0 0 1 8,-8zM228,167H249a8,8 0 0 1 8,8V192a8,8 0 0 1 -8,8H228a8,8 0 0 1 -8,-8V175a8,8 0 0 1 8,-8zM279,167H300a8,8 0 0 1 8,8V192a8,8 0 0 1 -8,8H279a8,8 0 0 1 -8,-8V175a8,8 0 0 1 8,-8zM330,167H351a8,8 0 0 1 8,8V192a8,8 0 0 1 -8,8H330a8,8 0 0 1 -8,-8V175a8,8 0 0 1 8,-8zM126,214H147a8,8 0 0 1 8,8V239a8,8 0 0 1 -8,8H126a8,8 0 0 1 -8,-8V222a8,8 0 0 1 8,-8zM177,214H198a8,8 0 0 1 8,8V239a8,8 0 0 1 -8,8H177a8,8 0 0 1 -8,-8V222a8,8 0 0 1 8,-8zM228,214H249a8,8 0 0 1 8,8V239a8,8 0 0 1 -8,8H228a8,8 0 0 1 -8,-8V222a8,8 0 0 1 8,-8zM279,214H300a8,8 0 0 1 8,8V239a8,8 0 0 1 -8,8H279a8,8 0 0 1 -8,-8V222a8,8 0 0 1 8,-8zM330,214H351a8,8 0 0 1 8,8V239a8,8 0 0 1 -8,8H330a8,8 0 0 1 -8,-8V222a8,8 0 0 1 8,-8zM126,261H147a8,8 0 0 1 8,8V286a8,8 0 0 1 -8,8H126a8,8 0 0 1 -8,-8V269a8,8 0 0 1 8,-8zM177,261H300a8,8 0 0 1 8,8V286a8,8 0 0 1 -8,8H177a8,8 0 0 1 -8,-8V269a8,8 0 0 1 8,-8zM330,261H351a8,8 0 0 1 8,8V286a8,8 0 0 1 -8,8H330a8,8 0 0 1 -8,-8V269a8,8 0 0 1 8,-8z" />
+        <!-- Slider: two bars ending under the ring, then the ring with its hole -->
+        <path
+            android:fillColor="#FED001"
+            android:pathData="M181.5,405H240V436H181.5a15.5,15.5 0 0 1 0,-31zM272,405H330.5a15.5,15.5 0 0 1 0,31H272z" />
+        <path
+            android:pathData="M238.5,420.5a17.5,17.5 0 1 0 35,0a17.5,17.5 0 1 0 -35,0z"
+            android:strokeColor="#FED001"
+            android:strokeWidth="9" />
+    </group>
+</vector>

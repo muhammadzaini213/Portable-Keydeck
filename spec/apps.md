@@ -3,6 +3,7 @@
 ## Android app (`android/`)
 
 - Java, no Gradle, `minSdk` 21, `targetSdk` 34; permissions: internet, camera (QR scanner), vibrate. Built with `android/build.sh` (aapt2, javac, d8, apksigner).
+- Launcher icon: adaptive on Android 8+ (`mipmap-anydpi-v26`, dark background layer and gold vector foreground, also used for themed icons on Android 13+); PNGs with transparent corners on older versions.
 - Start screen: QR scanner or pasted pairing URL (see [pairing.md](pairing.md)); reconnects automatically after a dropped connection.
 - Keyboard: ABC / SYM layers, FN row (F1–F12), sticky CTRL/ALT/SHIFT/SUPER, arrows, TAB/CAPS/HOME/END/INS/DEL, auto-shift symbols, repeat on BKSP/DEL. Touchpad in the top area, or the screen stream while **SCREEN** is on.
 - Header: connection status, **SCREEN**, **GAMEPAD**, **⋮** settings, **PAIR**.
