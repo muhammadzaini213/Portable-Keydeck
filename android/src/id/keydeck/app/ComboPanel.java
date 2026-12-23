@@ -27,6 +27,11 @@ import java.nio.charset.StandardCharsets;
 
 /** The DECK page: a toolbar with the profile menu over the grid of buttons. */
 final class ComboPanel implements ComboGridView.Listener, View.OnClickListener {
+    interface Host extends KeyboardPanel.Host {
+        /** Ask the PC to start one of its actions. */
+        void runAction(String id);
+    }
+
     static final int REQUEST_EXPORT = 1101;
     static final int REQUEST_IMPORT = 1102;
     private static final int MAX_FILE_BYTES = 256 * 1024;
@@ -36,7 +41,7 @@ final class ComboPanel implements ComboGridView.Listener, View.OnClickListener {
     }
 
     private final Activity activity;
-    private final KeyboardPanel.Host host;
+    private final Host host;
     private final LinearLayout box;
     private final ComboGridView grid;
     private final Button profileButton;
@@ -45,9 +50,11 @@ final class ComboPanel implements ComboGridView.Listener, View.OnClickListener {
     private final Button resetButton;
     private final Button doneButton;
     private final ComboProfile.Book book;
-    private Toast emptyToast;
+    private PcActions actions = PcActions.NONE;
+    /** The last short message, replaced by the next one. */
+    private Toast shortToast;
 
-    ComboPanel(Activity activity, KeyboardPanel.Host host) {
+    ComboPanel(Activity activity, Host host) {
         this.activity = activity;
         this.host = host;
         book = ComboProfile.Book.load(activity);
@@ -353,7 +360,7 @@ final class ComboPanel implements ComboGridView.Listener, View.OnClickListener {
     public void onEditCombo(final int slot) {
         grid.releaseAll();
         final Combo[] slots = book.current().slots;
-        ComboEditor.show(activity, slots[slot], host::onKeyTap, combo -> {
+        ComboEditor.show(activity, slots[slot], actions, host::onKeyTap, combo -> {
             slots[slot] = combo;
             book.save(activity);
             grid.invalidate();
@@ -362,9 +369,34 @@ final class ComboPanel implements ComboGridView.Listener, View.OnClickListener {
 
     @Override
     public void onEmptyTap() {
-        if (emptyToast != null) emptyToast.cancel();
-        emptyToast = Toast.makeText(activity, R.string.combo_empty, Toast.LENGTH_SHORT);
-        emptyToast.show();
+        shortToast(R.string.combo_empty);
+    }
+
+    private void shortToast(int text) {
+        if (shortToast != null) shortToast.cancel();
+        shortToast = Toast.makeText(activity, text, Toast.LENGTH_SHORT);
+        shortToast.show();
+    }
+
+    // ------------------------------------------------------------------
+    // Actions on the PC
+    // ------------------------------------------------------------------
+    /** What the connected receiver offers; NONE while there is none. */
+    void setActions(PcActions actions) {
+        this.actions = actions;
+    }
+
+    @Override
+    public void onRunAction(String id) {
+        if (actions.names.containsKey(id)) host.runAction(id);
+        else shortToast(R.string.action_unavailable);
+    }
+
+    /** The receiver's answer to an action, null error = started. */
+    void onActionResult(String error) {
+        // "repeated" is a double tap: the first one started it.
+        if (error == null || "repeated".equals(error)) return;
+        shortToast("failed".equals(error) ? R.string.action_failed : R.string.action_unavailable);
     }
 
     @Override

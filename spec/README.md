@@ -7,7 +7,7 @@ This folder describes what KeyDeck does, so that a change to the behaviour and t
 | [protocol.md](protocol.md) | HTTP endpoints, WebSocket framing, phone → PC and PC → phone messages |
 | [pairing.md](pairing.md) | Pairing token, QR code, who may open which endpoint |
 | [input.md](input.md) | Keyboard, mouse, touch and wheel input on Linux, Windows and macOS |
-| [deck.md](deck.md) | DECK page: combo buttons set up by the user |
+| [deck.md](deck.md) | DECK page: combo, macro and PC action buttons set up by the user |
 | [screen-audio.md](screen-audio.md) | Screen stream, audio stream, phone-only audio, display fit |
 | [gamepad.md](gamepad.md) | Gamepad layer on the phone, `KeyDeck Gamepad` device, RetroArch profile |
 | [apps.md](apps.md) | Android app and desktop receiver window |

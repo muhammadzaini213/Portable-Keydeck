@@ -28,7 +28,7 @@
 
 **Screen stream and audio:** the PC sends H.264 video (24 fps, decoded in hardware on the phone; JPEG frames when ffmpeg or the phone cannot do H.264) and PCM audio to the phone — tap or drag the stream as an absolute pointer, or route all laptop audio to the phone only (PipeWire/PulseAudio).
 
-**DECK page:** a grid of 16 buttons you set up yourself — each one has a name, a colour and a key combo (Ctrl+C, Alt+Tab, Print Screen, volume, play/pause, …) or a macro that presses keys, types text and waits. Keep a profile per use (coding, Krita, OBS, games) and share it as a file. It takes the place of the keyboard, so the PC screen or touchpad stays in view.
+**DECK page:** a grid of 16 buttons you set up yourself — each one has a name, a colour and a key combo (Ctrl+C, Alt+Tab, Print Screen, volume, play/pause, …) a macro that presses keys, types text and waits, or an action that opens an app or runs a script on the PC. Keep a profile per use (coding, Krita, OBS, games) and share it as a file. It takes the place of the keyboard, so the PC screen or touchpad stays in view.
 
 **Gamepad mode:** the MHFU Pad layout is built into the same app — send button and analog state to a `KeyDeck Gamepad` uinput device with a RetroArch autoconfig profile (Linux), a virtual Xbox 360 pad (Windows with ViGEmBus), or RetroArch's default keyboard keys (macOS, Windows without the driver).
 
@@ -81,6 +81,7 @@ The phone and the PC must be on the same Wi-Fi network (USB tethering works too)
 - **Touchpad (SCREEN off):** drag = move the pointer, tap = left click, two taps = double click, tap then touch and drag = drag with the left button held, 2-finger tap = right click, 2-finger drag = scroll.
 - **DECK:** hold an empty slot to add a button: name, colour, and the keys, picked on the KeyDeck keyboard. A button holds its keys while you touch it. **LAYOUT** moves (drag) and edits (tap) buttons, **RESET** brings back the profile's default ones, **DONE** closes. Buttons are saved on the phone.
 - **Macros (DECK):** pick **Macro** in the button editor and add steps: **+ Keys**, **+ Text** (US keyboard layout) and **+ Wait**. Touching any button stops a running macro.
+- **PC actions (DECK):** in the KeyDeck window on the PC, add a name and a command under **Actions on this PC** (for example `xdg-open https://example.org`, `start notepad` on Windows, `open -a Safari` on macOS), test it with **Try**, and tick **Let the phone start these**. Then pick **PC action** in the button editor on the phone. It is off and empty until you do this; the phone only sends the ID of an entry and never sees or sends a command.
 - **Profiles (DECK):** tap the profile name to switch. **MANAGE** adds one (empty, or ready-made for general use, coding, Krita, OBS and games), renames, deletes, exports to a file and imports. Import only files you trust: a macro can type anything on your PC. The OBS set needs the same hotkeys set in OBS.
 - **Settings (⋮):** click sound, vibration, touchpad sensitivity and language (**Follow phone** / **English** / **Bahasa Indonesia**; applies at once and reconnects). Also on the scan screen, top right.
 - **Screen stream:** tap = left click, drag = left drag, 2-finger tap = right click, 2-finger drag = scroll. **FULL** makes the stream fullscreen and follows phone rotation; **EXIT** or Back leaves. ⋮ settings → **Screen stream** picks **Smooth (H.264)** or **Compatible (JPEG)**.
@@ -125,6 +126,8 @@ WebSocket on `/ws`. The token is the 32-character hex value in the pairing URL (
 | `ao` | phone-only audio | `phone`: `1` phone only, `0` normal |
 | `v` | display fit | `w`, `h`: phone size in px; `0, 0` restores |
 | `g` | gamepad state | `m`: button mask, `x`, `y`: stick `-1..1` |
+| `al` | list the PC actions, now and after every change | — |
+| `x` | start a PC action | `i`: its ID; nothing else is read |
 | `reset` | release everything | — |
 
 Decrypted messages look like this:
@@ -166,7 +169,7 @@ cargo test -p keydeck-server
 cargo run -p keydeck-server -- --dry-run      # no input devices
 ```
 
-The server is a Rust library (`tauri/src-tauri/server`) that the receiver runs in-process. The headless `keydeck-server` binary is for development and tests only and takes `--port`, `--bind`, `--no-qr`, `--dry-run`, `--event-log FILE` and `--exit-on-stdin-close`. Status JSON is at `http://127.0.0.1:8090/status` (no token), and the pairing page with the token QR is at `/pair` on localhost only.
+The server is a Rust library (`tauri/src-tauri/server`) that the receiver runs in-process. The headless `keydeck-server` binary is for development and tests only and takes `--port`, `--bind`, `--no-qr`, `--dry-run`, `--event-log FILE`, `--actions FILE` and `--exit-on-stdin-close`. Status JSON is at `http://127.0.0.1:8090/status` (no token), and the pairing page with the token QR is at `/pair` on localhost only.
 
 `tests/protocol/` replays a message sequence against the server and compares the input events with the ones the original Python server produced (`expected-events.txt`); `parity.py` re-runs that comparison live against the old `server.py` from git history.
 

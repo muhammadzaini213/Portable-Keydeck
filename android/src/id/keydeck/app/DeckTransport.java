@@ -41,6 +41,12 @@ interface DeckTransport {
     /** Gamepad state: button bitmask (0..8191) and analog stick -1..1. */
     void sendGamepad(int mask, float analogX, float analogY);
 
+    /** Ask for the list of PC actions, now and after every change. */
+    void sendActionList();
+
+    /** Start an action of the PC by its ID. */
+    void sendAction(String id);
+
     void sendReset();
 
     void sendText(String text);

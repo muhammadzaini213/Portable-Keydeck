@@ -88,6 +88,15 @@
     font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 11.5px;
     line-height: 1.55; color: #d0d0d0; white-space: pre-wrap;
   }
+  .card.actions { flex: none; }
+  .card-head { display: flex; align-items: center; gap: 12px; }
+  .action { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid #3a3a3a; }
+  .action .name { flex: 0 0 170px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .action code { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .action button.small, .action-form button.small { align-self: center; }
+  .action-form { display: flex; gap: 8px; align-items: center; }
+  .action-form #actionName { flex: 0 0 170px; min-width: 0; }
+  .action-form #actionCommand { flex: 1; min-width: 0; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 13px; }
   .hint { color: var(--muted); font-size: 11.5px; line-height: 1.5; }
   a { color: var(--accent); }
   .lang { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
@@ -145,6 +154,22 @@
     </div>
   </div>
 
+  <div class="card actions">
+    <div class="card-head">
+      <h2 data-i18n="actionsTitle">Actions on this PC</h2>
+      <div class="spacer"></div>
+      <label class="check"><input id="actionsOn" type="checkbox"><span data-i18n="actionsOn">Let the phone start these</span></label>
+    </div>
+    <div id="actionList"></div>
+    <form class="action-form" id="actionForm">
+      <input id="actionName" type="text" maxlength="24" autocomplete="off" spellcheck="false">
+      <input id="actionCommand" type="text" maxlength="1000" autocomplete="off" spellcheck="false">
+      <button id="actionSave" type="submit" class="small"></button>
+      <button id="actionCancel" type="button" class="small" data-i18n="actionCancel" hidden>Cancel</button>
+    </form>
+    <div class="hint" data-i18n="actionsHint"></div>
+  </div>
+
 <script>
   // EN/ID text for the window. Server log lines stay in English.
   const STRINGS = {
@@ -162,7 +187,11 @@
       stopped: 'server stopped', starting: 'starting…', running: 'receiver running',
       builtIn: 'built-in server', error: 'error',
       autostart: 'Start with the computer',
-      autostartTip: 'Starts KeyDeck in the tray when you log in, with the receiver running. Closing the window while the receiver runs keeps it in the tray.'
+      autostartTip: 'Starts KeyDeck in the tray when you log in, with the receiver running. Closing the window while the receiver runs keeps it in the tray.',
+      actionsTitle: 'Actions on this PC', actionsOn: 'Let the phone start these',
+      actionName: 'Name', actionCommand: 'Command, for example', actionAdd: 'Add', actionSave: 'Save',
+      actionCancel: 'Cancel', actionTry: 'Try', actionEdit: 'Edit', actionRemove: 'Remove', actionRemoveConfirm: 'Click again',
+      actionsHint: 'Put these on the DECK page of the phone to open apps or run scripts. A command runs in the system shell as your user, without asking. The phone only sees the names; it can never add or change a command.'
     },
     id: {
       subtitle: 'Penerima PC · keyboard, touchpad, layar & audio dari HP Anda',
@@ -178,7 +207,11 @@
       stopped: 'server berhenti', starting: 'memulai…', running: 'penerima berjalan',
       builtIn: 'server bawaan', error: 'galat',
       autostart: 'Mulai bersama komputer',
-      autostartTip: 'Menjalankan KeyDeck di tray saat Anda masuk, dengan penerima aktif. Menutup jendela saat penerima berjalan membuatnya tetap di tray.'
+      autostartTip: 'Menjalankan KeyDeck di tray saat Anda masuk, dengan penerima aktif. Menutup jendela saat penerima berjalan membuatnya tetap di tray.',
+      actionsTitle: 'Aksi di PC ini', actionsOn: 'Izinkan HP menjalankannya',
+      actionName: 'Nama', actionCommand: 'Perintah, misalnya', actionAdd: 'Tambah', actionSave: 'Simpan',
+      actionCancel: 'Batal', actionTry: 'Coba', actionEdit: 'Ubah', actionRemove: 'Hapus', actionRemoveConfirm: 'Klik lagi',
+      actionsHint: 'Pasang di halaman DECK di HP untuk membuka aplikasi atau menjalankan skrip. Perintah berjalan di shell sistem sebagai pengguna Anda, tanpa bertanya. HP hanya melihat namanya dan tidak bisa menambah atau mengubah perintah.'
     }
   };
   function pickLang() {
@@ -235,6 +268,7 @@
     if (serverPath.textContent) serverPath.textContent = t('builtIn');
     if (logBox.dataset.ready === '1') logBox.textContent = t('ready');
     document.getElementById('autostartLabel').title = t('autostartTip');
+    showActions();
     invoke('set_tray_language', { lang }).catch(() => {});
   }
 
@@ -376,6 +410,104 @@
     }
   });
 
+  // Actions the phone may start. The list lives in the receiver's settings.
+  const actionsOn = document.getElementById('actionsOn');
+  const actionList = document.getElementById('actionList');
+  const actionForm = document.getElementById('actionForm');
+  const actionName = document.getElementById('actionName');
+  const actionCommand = document.getElementById('actionCommand');
+  const actionSave = document.getElementById('actionSave');
+  const actionCancel = document.getElementById('actionCancel');
+  const EXAMPLE = /Win/.test(navigator.platform) ? 'start notepad'
+    : /Mac/.test(navigator.platform) ? 'open -a Safari' : 'xdg-open https://example.org';
+  let actions = { on: false, list: [] };
+  let editingId = null;
+
+  function smallButton(key, click) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'small';
+    button.textContent = t(key);
+    button.addEventListener('click', () => click(button));
+    return button;
+  }
+
+  function showActions() {
+    actionsOn.checked = actions.on;
+    actionName.placeholder = t('actionName');
+    actionCommand.placeholder = t('actionCommand') + ': ' + EXAMPLE;
+    actionSave.textContent = t(editingId ? 'actionSave' : 'actionAdd');
+    actionCancel.hidden = !editingId;
+    actionList.replaceChildren(...actions.list.map((action) => {
+      const row = document.createElement('div');
+      row.className = 'action';
+      const name = document.createElement('span');
+      name.className = 'name';
+      name.textContent = name.title = action.name;
+      const command = document.createElement('code');
+      command.textContent = command.title = action.command;
+      row.append(name, command,
+        smallButton('actionTry', () => invoke('try_action', { id: action.id }).catch(actionError)),
+        smallButton('actionEdit', () => {
+          editingId = action.id;
+          actionName.value = action.name;
+          actionCommand.value = action.command;
+          showActions();
+          actionName.focus();
+        }),
+        // Two clicks, so a stray click does not drop a command.
+        smallButton('actionRemove', (button) => {
+          if (!button.classList.contains('armed')) {
+            button.classList.add('armed');
+            button.textContent = t('actionRemoveConfirm');
+            setTimeout(() => {
+              button.classList.remove('armed');
+              button.textContent = t('actionRemove');
+            }, 4000);
+            return;
+          }
+          if (editingId === action.id) endActionEdit();
+          saveActions(actions.on, actions.list.filter((other) => other.id !== action.id));
+        }));
+      return row;
+    }));
+  }
+
+  function actionError(e) { appendLog('[' + t('error') + '] ' + e); }
+
+  function endActionEdit() {
+    editingId = null;
+    actionForm.reset();
+  }
+
+  async function saveActions(on, list) {
+    try {
+      actions = await invoke('set_actions', { actions: { on, list } });
+      showActions();
+      return true;
+    } catch (e) {
+      actionError(e);
+      showActions();
+      return false;
+    }
+  }
+
+  actionsOn.addEventListener('change', () => saveActions(actionsOn.checked, actions.list));
+  actionCancel.addEventListener('click', () => { endActionEdit(); showActions(); });
+  actionForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const entry = { name: actionName.value.trim(), command: actionCommand.value.trim() };
+    if (!entry.name) return actionName.focus();
+    if (!entry.command) return actionCommand.focus();
+    const list = editingId
+      ? actions.list.map((action) => (action.id === editingId ? { id: editingId, ...entry } : action))
+      : [...actions.list, entry];
+    if (await saveActions(actions.on, list)) {
+      endActionEdit();
+      showActions();
+    }
+  });
+
   window.addEventListener('beforeunload', () => {
     try { invoke('stop_server'); } catch (e) {}
   });
@@ -389,6 +521,8 @@
       serverPath.textContent = t('builtIn');
       portInput.value = await invoke('get_port');
       autostartBox.checked = await invoke('get_autostart');
+      actions = await invoke('get_actions');
+      showActions();
       const isRunning = await invoke('server_running');
       if (isRunning) setRunning(true);
     } catch (e) {

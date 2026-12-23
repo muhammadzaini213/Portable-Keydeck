@@ -8,10 +8,11 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
+use keydeck_server::actions::{ActionSet, Actions};
 use keydeck_server::{qr, Config, Logger, Server, DEFAULT_PORT};
 
 const USAGE: &str = "usage: keydeck-server [--port PORT] [--bind ADDR] [--no-qr] [--dry-run]
-                      [--event-log FILE] [--exit-on-stdin-close]
+                      [--event-log FILE] [--actions FILE] [--exit-on-stdin-close]
 
 KeyDeck keyboard + touchpad server
 
@@ -21,6 +22,7 @@ options:
   --no-qr                 do not print the pairing QR code in the terminal
   --dry-run               do not create input devices (test the protocol only)
   --event-log FILE        write the uinput events to FILE instead of devices
+  --actions FILE          JSON list of actions the phone may start
   --exit-on-stdin-close   stop when stdin closes";
 
 static STOP: AtomicBool = AtomicBool::new(false);
@@ -56,6 +58,18 @@ fn main() {
             }
             "--bind" => config.bind = value("--bind"),
             "--event-log" => config.event_log = Some(PathBuf::from(value("--event-log"))),
+            "--actions" => {
+                let path = value("--actions");
+                let set = std::fs::read_to_string(&path)
+                    .map_err(|e| e.to_string())
+                    .and_then(|text| serde_json::from_str(&text).map_err(|e| e.to_string()))
+                    .and_then(|json| ActionSet::from_json(&json))
+                    .unwrap_or_else(|error| {
+                        eprintln!("keydeck-server: error: {path}: {error}");
+                        std::process::exit(2)
+                    });
+                config.actions = Arc::new(Actions::new(set));
+            }
             "--no-qr" => no_qr = true,
             "--dry-run" => config.dry_run = true,
             "--exit-on-stdin-close" => exit_on_stdin_close = true,

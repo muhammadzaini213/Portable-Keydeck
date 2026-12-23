@@ -6,7 +6,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 use crate::hub::SendFn;
 use crate::input::codes::button_code;
@@ -216,6 +216,19 @@ impl Client {
                 };
                 deck.gamepad(mask, x, y);
             }
+            "al" => self.services.actions.subscribe(self.key, self.send.clone()),
+            "x" => {
+                // Only an ID from the list; every other field is ignored.
+                let Some(id) = msg.get("i").and_then(Value::as_str) else {
+                    return;
+                };
+                let error = match self.services.actions.run_for_phone(id, &self.services.log) {
+                    Ok(()) => None,
+                    Err(refusal) => Some(refusal.code()),
+                };
+                let reply = json!({"t": "xr", "ok": error.is_none() as u8, "e": error});
+                let _ = (self.send)(&reply.to_string());
+            }
             "reset" => deck.release_all(),
             _ => {}
         }
@@ -233,6 +246,7 @@ impl Drop for Client {
         if self.phone_owner {
             self.services.router.set_phone_only(false);
         }
+        self.services.actions.unsubscribe(self.key);
         self.services.display.release(self.key);
     }
 }
@@ -240,7 +254,6 @@ impl Drop for Client {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     fn obj(v: Value) -> Map<String, Value> {
         v.as_object().unwrap().clone()

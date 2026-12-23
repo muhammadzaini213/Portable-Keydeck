@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use base64::Engine as _;
+use keydeck_server::actions::{ActionSet, Actions};
 use keydeck_server::{Config, Logger, Server};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -26,7 +27,7 @@ struct TrayMenu {
 }
 
 // ---------------------------------------------------------------------------
-// Settings (port), kept in the app config folder
+// Settings (port, pairing token, actions), kept in the app config folder
 // ---------------------------------------------------------------------------
 
 fn settings_path(app: &AppHandle) -> Option<PathBuf> {
@@ -45,6 +46,9 @@ fn load_settings(app: &AppHandle) -> serde_json::Value {
 }
 
 fn save_setting(app: &AppHandle, key: &str, value: serde_json::Value) {
+    // One read-change-write at a time, so no setting is lost.
+    static SAVING: Mutex<()> = Mutex::new(());
+    let _saving = SAVING.lock().unwrap_or_else(|p| p.into_inner());
     let Some(path) = settings_path(app) else {
         return;
     };
@@ -124,6 +128,7 @@ fn start(app: &AppHandle, port: u16) -> Result<String, String> {
     });
     let mut config = Config::new(port, log);
     config.token = Some(saved_token(app)?);
+    config.actions = app.state::<Arc<Actions>>().inner().clone();
     let server = Server::start(config)?;
     *guard = Some(server);
     drop(guard);
@@ -230,6 +235,41 @@ fn get_qr(state: State<'_, ServerState>, port: u16) -> Result<String, String> {
 #[tauri::command]
 fn server_location() -> String {
     "built-in server".into()
+}
+
+// ---------------------------------------------------------------------------
+// Actions the phone may start
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+fn get_actions(actions: State<'_, Arc<Actions>>) -> serde_json::Value {
+    actions.get().to_json()
+}
+
+/// Check, save and apply the list; returns it with the IDs of new entries.
+#[tauri::command]
+async fn set_actions(
+    app: AppHandle,
+    actions: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let set = ActionSet::from_json(&actions)?;
+    let saved = set.to_json();
+    save_setting(&app, "actions", saved.clone());
+    let live = app.state::<Arc<Actions>>().inner().clone();
+    live.set(set);
+    Ok(saved)
+}
+
+/// The window's Try button.
+#[tauri::command]
+async fn try_action(app: AppHandle, id: String) {
+    let handle = app.clone();
+    let log: Logger = Arc::new(move |line: &str| {
+        let _ = handle.emit("server-log", line.to_string());
+    });
+    let live = app.state::<Arc<Actions>>().inner().clone();
+    // A refusal is in the log already.
+    let _ = live.run(&id, &log);
 }
 
 // ---------------------------------------------------------------------------
@@ -408,12 +448,17 @@ fn main() {
             get_status,
             get_qr,
             server_location,
+            get_actions,
+            set_actions,
+            try_action,
             get_autostart,
             set_autostart,
             set_tray_language
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
+            let saved = ActionSet::from_saved(&load_settings(&handle)["actions"]);
+            app.manage(Arc::new(Actions::new(saved)));
             // Without a tray (no indicator support) the window is the only way
             // back in, so it stays visible and closing it quits.
             let tray = build_tray(&handle);
