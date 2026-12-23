@@ -1818,7 +1818,7 @@ dependencies = [
 
 [[package]]
 name = "keydeck"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "base64 0.22.1",
  "keydeck-server",
@@ -1831,7 +1831,7 @@ dependencies = [
 
 [[package]]
 name = "keydeck-server"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
