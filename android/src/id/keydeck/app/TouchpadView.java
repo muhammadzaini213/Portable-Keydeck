@@ -7,10 +7,12 @@ import android.graphics.RectF;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 
 /**
  * Canvas touchpad for KeyDeck.
  * One finger drag = mouse move, tap = left click,
+ * tap then touch and drag = drag with the left button held,
  * two finger drag = wheel scroll, two finger tap = right click.
  */
 public class TouchpadView extends View {
@@ -20,10 +22,18 @@ public class TouchpadView extends View {
 
         void onLeftClick();
 
+        /** Hold the left button until {@link #onDragEnd()}. */
+        void onDragStart();
+
+        void onDragEnd();
+
         void onRightClick();
 
         void onScroll(int wheel);
     }
+
+    /** A touch this soon after a tap may become a drag. */
+    private static final long TAP_DRAG_MS = 300;
 
     private static final int MODE_NONE = 0;
     private static final int MODE_CURSOR = 1;
@@ -51,6 +61,12 @@ public class TouchpadView extends View {
     private float downX, downY, lastX, lastY;
     private long downTime;
     private boolean moved;
+    /** Where and when the last tap ended; time 0 = none. */
+    private long tapTime;
+    private float tapX, tapY;
+    /** This touch followed a tap: moving it drags. */
+    private boolean dragArmed;
+    private boolean dragging;
     private float accX, accY;
     private float scrollStartY, scrollLastY, scrollAcc;
     private boolean scrollMoved;
@@ -90,8 +106,23 @@ public class TouchpadView extends View {
 
     /** Abort any gesture in progress (e.g. on pause or disconnect). */
     public void cancelGesture() {
+        endDrag();
+        tapTime = 0;
         mode = MODE_NONE;
         invalidate();
+    }
+
+    private void endDrag() {
+        dragArmed = false;
+        if (!dragging) return;
+        dragging = false;
+        if (listener != null) listener.onDragEnd();
+    }
+
+    private boolean followsTap(MotionEvent event) {
+        if (tapTime == 0 || event.getEventTime() - tapTime > TAP_DRAG_MS) return false;
+        int slop = ViewConfiguration.get(getContext()).getScaledDoubleTapSlop();
+        return Math.hypot(event.getX() - tapX, event.getY() - tapY) <= slop;
     }
 
     private float density() {
@@ -110,12 +141,16 @@ public class TouchpadView extends View {
                 moved = false;
                 accX = 0f;
                 accY = 0f;
+                endDrag();
+                dragArmed = followsTap(event);
+                tapTime = 0;
                 mode = MODE_CURSOR;
                 invalidate();
                 return true;
             }
             case MotionEvent.ACTION_POINTER_DOWN: {
                 if (count >= 2) {
+                    endDrag();
                     mode = MODE_SCROLL;
                     scrollStartY = scrollLastY = averageY(event);
                     scrollAcc = 0f;
@@ -131,15 +166,23 @@ public class TouchpadView extends View {
                     accY += (y - lastY) * sensitivity;
                     lastX = x;
                     lastY = y;
+                    if (Math.abs(x - downX) > dp(10) || Math.abs(y - downY) > dp(10)) {
+                        moved = true;
+                    }
+                    if (dragArmed) {
+                        // Press before the first move, so the drag starts at the
+                        // tapped spot, and a shaky double tap does not move it.
+                        if (!moved) return true;
+                        dragArmed = false;
+                        dragging = true;
+                        if (listener != null) listener.onDragStart();
+                    }
                     int dx = (int) accX;
                     int dy = (int) accY;
                     if (dx != 0 || dy != 0) {
                         accX -= dx;
                         accY -= dy;
                         if (listener != null) listener.onMove(dx, dy);
-                    }
-                    if (Math.abs(x - downX) > dp(10) || Math.abs(y - downY) > dp(10)) {
-                        moved = true;
                     }
                 } else if (mode == MODE_SCROLL && count >= 2) {
                     float y = averageY(event);
@@ -165,8 +208,14 @@ public class TouchpadView extends View {
                 long elapsed = System.currentTimeMillis() - downTime;
                 int finished = mode;
                 mode = MODE_NONE;
+                endDrag();
                 if (finished == MODE_CURSOR) {
-                    if (!moved && elapsed < 260 && listener != null) listener.onLeftClick();
+                    if (!moved && elapsed < 260) {
+                        tapTime = event.getEventTime();
+                        tapX = event.getX();
+                        tapY = event.getY();
+                        if (listener != null) listener.onLeftClick();
+                    }
                 } else if (finished == MODE_SCROLL) {
                     if (!scrollMoved && !moved && elapsed < 300 && listener != null) {
                         listener.onRightClick();
@@ -176,8 +225,7 @@ public class TouchpadView extends View {
                 return true;
             }
             case MotionEvent.ACTION_CANCEL: {
-                mode = MODE_NONE;
-                invalidate();
+                cancelGesture();
                 return true;
             }
             default:
@@ -227,5 +275,7 @@ public class TouchpadView extends View {
                 panel.centerY() + dp(18), hintPaint);
         canvas.drawText(getContext().getString(R.string.touchpad_hint_scroll), panel.centerX(),
                 panel.centerY() + dp(34), hintPaint);
+        canvas.drawText(getContext().getString(R.string.touchpad_hint_drag), panel.centerX(),
+                panel.centerY() + dp(50), hintPaint);
     }
 }

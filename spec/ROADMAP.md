@@ -29,6 +29,7 @@ Keyboard, touchpad, screen stream, audio, gamepad and display fit over Wi-Fi; Ru
 ## v1.3.0
 
 - DECK page: a grid of buttons with a name, a colour and a key combo, set up on the phone (#38).
+- Tap and drag on the touchpad (#42).
 
 ## v1.4.0
 
