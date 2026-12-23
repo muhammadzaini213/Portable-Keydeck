@@ -29,6 +29,13 @@ final class KeyboardPanel {
         void onKeyTap();
     }
 
+    /** Receives the chosen keys instead of the PC (combo editor). */
+    interface Picker {
+        void onPickKey(int code, boolean needShift);
+
+        void onPickModifiers(int[] codes);
+    }
+
     private static final int KIND_KEY = 0;
     private static final int KIND_MOD = 1;
     private static final int KIND_REPEAT = 2;
@@ -36,7 +43,8 @@ final class KeyboardPanel {
     private static final int KIND_LAYER = 4;
     private static final int KIND_FN = 5;
 
-    private static final int KEY_LEFTSHIFT = 42;
+    static final int KEY_LEFTSHIFT = 42;
+    private static final String[] MOD_NAMES = {"ctrl", "super", "alt", "shift"};
 
     private static final class KeyDef {
         final String label;
@@ -74,6 +82,8 @@ final class KeyboardPanel {
 
     private final Context context;
     private final Host host;
+    /** Set in the combo editor: nothing is sent, and extra keys are shown. */
+    private final Picker picker;
     private final LinearLayout box;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Map<String, Boolean> mods = new HashMap<>();
@@ -84,8 +94,17 @@ final class KeyboardPanel {
     private boolean fnOn = false;
 
     KeyboardPanel(Context context, Host host) {
+        this(context, host, null);
+    }
+
+    KeyboardPanel(Context context, Picker picker) {
+        this(context, null, picker);
+    }
+
+    private KeyboardPanel(Context context, Host host, Picker picker) {
         this.context = context;
         this.host = host;
+        this.picker = picker;
         box = new LinearLayout(context);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(0, dp(6), 0, 0);
@@ -159,6 +178,42 @@ final class KeyboardPanel {
         row.add(action("F11", 87, 1f));
         row.add(action("F12", 88, 1f));
         return row;
+    }
+
+    /** Keys only the combo editor offers. */
+    private static List<KeyDef> pickerRow() {
+        List<KeyDef> row = new ArrayList<>();
+        row.add(action("PRTSC", 99, 1.2f));
+        row.add(action("MUTE", 113, 1f));
+        row.add(action("VOL−", 114, 1f));
+        row.add(action("VOL+", 115, 1f));
+        row.add(action("PREV", 165, 1f));
+        row.add(action("PLAY", 164, 1f));
+        row.add(action("NEXT", 163, 1f));
+        return row;
+    }
+
+    static boolean isModifier(int code) {
+        for (String name : MOD_NAMES) {
+            if (modCode(name) == code) return true;
+        }
+        return false;
+    }
+
+    /** What the keyboard calls a key, in capitals. */
+    static String label(int code) {
+        List<List<KeyDef>> rows = new ArrayList<>(abcRows());
+        rows.addAll(symRows());
+        rows.add(controlStrip());
+        rows.add(fnRow());
+        rows.add(pickerRow());
+        for (List<KeyDef> row : rows) {
+            for (KeyDef k : row) {
+                // needShift keys are labelled with their shifted symbol.
+                if (k.code == code && !k.needShift) return k.label.toUpperCase(java.util.Locale.ROOT);
+            }
+        }
+        return "#" + code;
     }
 
     /** Shared bottom rows: SHIFT z..m BKSP, then layer/FN/space/enter. */
@@ -257,6 +312,7 @@ final class KeyboardPanel {
         modButtons.clear();
         box.removeAllViews();
 
+        if (picker != null) addKeyRow(pickerRow(), dp(36));
         addKeyRow(controlStrip(), dp(40));
         if (fnOn) {
             addKeyRow(fnRow(), dp(36));
@@ -359,18 +415,57 @@ final class KeyboardPanel {
     // Key state
     // ------------------------------------------------------------------
     private void toggleMod(KeyDef k) {
-        host.onKeyTap();
         boolean now = !Boolean.TRUE.equals(mods.get(k.modName));
-        mods.put(k.modName, now);
-        host.sendKey(k.code, now);
+        if (picker == null) {
+            host.onKeyTap();
+            host.sendKey(k.code, now);
+        }
+        showMod(k.modName, now);
+        if (picker != null) picker.onPickModifiers(activeModifiers());
+    }
+
+    private void showMod(String name, boolean on) {
+        mods.put(name, on);
         for (Map.Entry<Button, KeyDef> entry : modButtons.entrySet()) {
-            if (k.modName.equals(entry.getValue().modName)) {
-                styleKey(entry.getKey(), entry.getValue(), now);
+            if (name.equals(entry.getValue().modName)) {
+                styleKey(entry.getKey(), entry.getValue(), on);
             }
         }
     }
 
+    private int[] activeModifiers() {
+        int[] codes = new int[MOD_NAMES.length];
+        int count = 0;
+        for (String name : MOD_NAMES) {
+            if (Boolean.TRUE.equals(mods.get(name))) codes[count++] = modCode(name);
+        }
+        return java.util.Arrays.copyOf(codes, count);
+    }
+
+    /** Picker only: switch on exactly these modifiers. */
+    void setModifiers(int[] codes) {
+        for (String name : MOD_NAMES) {
+            boolean on = false;
+            for (int code : codes) on |= code == modCode(name);
+            showMod(name, on);
+        }
+        picker.onPickModifiers(activeModifiers());
+    }
+
+    /** Let go of the sticky modifiers (before a combo adds its own). */
+    void releaseModifiers() {
+        for (String name : MOD_NAMES) {
+            if (!Boolean.TRUE.equals(mods.get(name))) continue;
+            host.sendKey(modCode(name), false);
+            showMod(name, false);
+        }
+    }
+
     private void pressKey(final Button btn, final KeyDef k) {
+        if (picker != null) {
+            picker.onPickKey(k.code, k.needShift);
+            return;
+        }
         host.onKeyTap();
         boolean needShift = k.needShift && !Boolean.TRUE.equals(mods.get("shift"));
         if (needShift) host.sendKey(KEY_LEFTSHIFT, true);

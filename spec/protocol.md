@@ -67,7 +67,7 @@ Each message is the decrypted plaintext of one binary frame. Field `t` selects t
 
 | `t` | Meaning | Fields |
 | --- | --- | --- |
-| `k` | key down / up | `c`: Linux key code, `d`: `1` down, `0` up |
+| `k` | key down / up | `c`: Linux key code (accepted ones: [input.md](input.md)), `d`: `1` down, `0` up |
 | `m` | relative mouse move | `x`, `y`: delta, rounded half-to-even |
 | `b` | mouse button | `k`: `l`, `r` or `m`; `d` |
 | `w` | vertical wheel | `y`: steps, positive = up |

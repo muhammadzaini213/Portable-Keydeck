@@ -13,6 +13,7 @@ Key codes on the wire are Linux input key codes on every platform; the Windows a
 ## Behaviour
 
 - `k`: press or release one key. The Android keyboard sends sticky modifiers (CTRL, ALT, SHIFT, SUPER) as normal key events.
+- Accepted key codes (`codes.rs`): 1–68, 87, 88, 97, 100, 102–111, 125, 126 and, since v1.3.0, Print Screen (99), mute, volume down and up (113–115), next, play/pause and previous (163–165). Others are ignored, also by older receivers. macOS has no key code for next, play/pause and previous; Print Screen is F13 there.
 - `m`: relative move; `b`: left, right or middle button; `w`: vertical wheel steps.
 - `p`: absolute pointer in `0..1` of the screen; with `d` it also presses or releases the left button (tap and drag on the screen stream).
 - `reset`, connect and disconnect release everything that is held.
