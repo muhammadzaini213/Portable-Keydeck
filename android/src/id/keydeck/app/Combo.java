@@ -1,17 +1,20 @@
 package id.keydeck.app;
 
-import android.content.Context;
-import android.content.SharedPreferences;
-
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
-/** One button of the DECK page: a name, a colour and the keys it holds down. */
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * One button of the DECK page: a name, a colour, and either the keys it holds
+ * down or the steps of a macro it runs.
+ */
 final class Combo {
-    /** Slots on the page. */
-    static final int SLOTS = 16;
+    static final int MAX_NAME = 24;
+    static final int MAX_STEPS = 32;
     private static final int MAX_KEYS = 6;
-    private static final int MAX_NAME = 24;
 
     /** Fill colours to choose from; the stored value is the index. */
     static final int[] COLORS = {
@@ -21,13 +24,28 @@ final class Combo {
 
     final String name;
     final int color;
-    /** Linux key codes in the order they go down. */
+    /** Linux key codes in the order they go down; null for a macro. */
     final int[] keys;
+    /** Null for a key combo. */
+    final List<MacroStep> steps;
+
+    private Combo(String name, int color, int[] keys, List<MacroStep> steps) {
+        this.name = name;
+        this.color = color;
+        this.keys = keys;
+        this.steps = steps;
+    }
 
     Combo(String name, int color, int... keys) {
-        this.name = name.length() > MAX_NAME ? name.substring(0, MAX_NAME) : name;
-        this.color = color >= 0 && color < COLORS.length ? color : 0;
-        this.keys = keys;
+        this(name, color, keys, null);
+    }
+
+    static Combo macro(String name, int color, List<MacroStep> steps) {
+        return new Combo(name, color, null, steps);
+    }
+
+    boolean isMacro() {
+        return steps != null;
     }
 
     int fill() {
@@ -49,62 +67,44 @@ final class Combo {
     }
 
     // ------------------------------------------------------------------
-    // Storage: {"v":1,"slots":[{"n":"Copy","c":0,"k":[29,46]}, null, …]}
+    // JSON: {"n":"Copy","c":0,"k":[29,46]} or {"n":…,"c":…,"s":[steps]}
+    // Everything is checked: an imported file goes through here too.
     // ------------------------------------------------------------------
-    static Combo[] defaults(Context context) {
-        Combo[] slots = new Combo[SLOTS];
-        slots[0] = new Combo(context.getString(R.string.combo_copy), 0, 29, 46);
-        slots[1] = new Combo(context.getString(R.string.combo_paste), 0, 29, 47);
-        slots[2] = new Combo(context.getString(R.string.combo_undo), 0, 29, 44);
-        slots[3] = new Combo(context.getString(R.string.combo_switch), 0, 56, 15);
-        slots[4] = new Combo(context.getString(R.string.combo_screenshot), 0, 99);
-        slots[5] = new Combo(context.getString(R.string.combo_close_tab), 0, 29, 17);
-        return slots;
+    JSONObject toJson() throws JSONException {
+        JSONObject json = new JSONObject().put("n", name).put("c", color);
+        if (!isMacro()) return json.put("k", keysToJson(keys));
+        JSONArray list = new JSONArray();
+        for (MacroStep step : steps) list.put(step.toJson());
+        return json.put("s", list);
     }
 
-    /** The saved page, or the defaults if there is none (or it is damaged). */
-    static Combo[] load(Context context) {
-        String saved = Prefs.get(context).getString(Prefs.COMBOS, null);
-        if (saved == null) return defaults(context);
-        try {
-            JSONArray list = new JSONObject(saved).getJSONArray("slots");
-            Combo[] slots = new Combo[SLOTS];
-            for (int i = 0; i < SLOTS && i < list.length(); i++) {
-                JSONObject item = list.optJSONObject(i);
-                if (item == null) continue;
-                JSONArray codes = item.getJSONArray("k");
-                if (codes.length() == 0 || codes.length() > MAX_KEYS) continue;
-                int[] keys = new int[codes.length()];
-                for (int k = 0; k < keys.length; k++) keys[k] = codes.getInt(k);
-                slots[i] = new Combo(item.optString("n"), item.optInt("c"), keys);
-            }
-            return slots;
-        } catch (org.json.JSONException exc) {
-            return defaults(context);
+    static Combo fromJson(JSONObject json) throws JSONException {
+        String name = json.getString("n");
+        int color = json.getInt("c");
+        if (name.length() > MAX_NAME || color < 0 || color >= COLORS.length) {
+            throw new JSONException("bad button");
         }
+        if (!json.has("s")) return new Combo(name, color, keysFromJson(json.getJSONArray("k")));
+        JSONArray list = json.getJSONArray("s");
+        if (list.length() == 0 || list.length() > MAX_STEPS) throw new JSONException("bad step count");
+        List<MacroStep> steps = new ArrayList<>();
+        for (int i = 0; i < list.length(); i++) steps.add(MacroStep.fromJson(list.getJSONObject(i)));
+        return macro(name, color, steps);
     }
 
-    static void save(Context context, Combo[] slots) {
-        SharedPreferences.Editor editor = Prefs.get(context).edit();
-        try {
-            JSONArray list = new JSONArray();
-            for (Combo combo : slots) {
-                if (combo == null) {
-                    list.put(JSONObject.NULL);
-                    continue;
-                }
-                JSONArray codes = new JSONArray();
-                for (int code : combo.keys) codes.put(code);
-                list.put(new JSONObject().put("n", combo.name).put("c", combo.color).put("k", codes));
-            }
-            editor.putString(Prefs.COMBOS, new JSONObject().put("v", 1).put("slots", list).toString());
-        } catch (org.json.JSONException exc) {
-            return;
+    static JSONArray keysToJson(int[] keys) {
+        JSONArray codes = new JSONArray();
+        for (int code : keys) codes.put(code);
+        return codes;
+    }
+
+    static int[] keysFromJson(JSONArray codes) throws JSONException {
+        if (codes.length() == 0 || codes.length() > MAX_KEYS) throw new JSONException("bad key count");
+        int[] keys = new int[codes.length()];
+        for (int i = 0; i < keys.length; i++) {
+            keys[i] = codes.getInt(i);
+            if (!KeyboardPanel.isKey(keys[i])) throw new JSONException("unknown key");
         }
-        editor.apply();
-    }
-
-    static void forget(Context context) {
-        Prefs.get(context).edit().remove(Prefs.COMBOS).apply();
+        return keys;
     }
 }

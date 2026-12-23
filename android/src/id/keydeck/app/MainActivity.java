@@ -797,6 +797,16 @@ public class MainActivity extends Activity
                 == PackageManager.PERMISSION_GRANTED;
     }
 
+    /** A file picked for a DECK profile export or import. */
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != ComboPanel.REQUEST_EXPORT && requestCode != ComboPanel.REQUEST_IMPORT) return;
+        if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+            combos.onFilePicked(requestCode, data.getData());
+        }
+    }
+
     private void startScannerIfPossible() {
         if (deckVisible) return;
         if (hasCameraPermission()) {
@@ -868,6 +878,8 @@ public class MainActivity extends Activity
         mainHandler.post(() -> {
             if (client == null) return;
             failedConnects = 0;
+            // A macro started while offline must not begin halfway through.
+            combos.releaseAll();
             setStatus(getString(R.string.status_connected), Ui.COLOR_OK);
             client.sendReset();
             if (gamepadMode && gamepadView != null) {

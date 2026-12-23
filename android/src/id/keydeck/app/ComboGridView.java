@@ -14,10 +14,11 @@ import android.view.ViewConfiguration;
 
 /**
  * The button grid of the DECK page. A touched button holds its keys until the
- * finger lifts, several at once; in layout mode a drag swaps two slots and a
+ * finger lifts, several at once; a macro button plays its steps, and touching
+ * any button stops a macro that is running; in layout mode a drag swaps two slots and a
  * tap edits one. A long press on an empty slot always edits it.
  */
-final class ComboGridView extends View {
+final class ComboGridView extends View implements MacroRunner.Listener {
     interface Listener {
         void sendKey(int code, boolean down);
 
@@ -31,7 +32,7 @@ final class ComboGridView extends View {
     }
 
     private static final int COLUMNS = 4;
-    private static final int ROWS = Combo.SLOTS / COLUMNS;
+    private static final int ROWS = ComboProfile.SLOTS / COLUMNS;
     private static final int NONE = -1;
 
     private final Listener listener;
@@ -40,6 +41,10 @@ final class ComboGridView extends View {
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final RectF cell = new RectF();
+
+    private final MacroRunner runner = new MacroRunner(this);
+    /** The slot whose macro is running. */
+    private int runningSlot = NONE;
 
     private Combo[] slots;
     private boolean editing = false;
@@ -88,8 +93,19 @@ final class ComboGridView extends View {
     // Keys
     // ------------------------------------------------------------------
     private void press(int pointer, int slot) {
-        pressed.put(pointer, slot);
         listener.onKeyTap();
+        boolean stopOnly = runner.isRunning() && runningSlot == slot;
+        runner.stop();
+        if (stopOnly) return;
+        if (slots[slot].isMacro()) {
+            // Keys held by other fingers would change what the macro presses.
+            releaseAll();
+            runningSlot = slot;
+            runner.start(slots[slot].steps);
+            invalidate();
+            return;
+        }
+        pressed.put(pointer, slot);
         for (int code : slots[slot].keys) {
             int count = keysDown.get(code);
             keysDown.put(code, count + 1);
@@ -115,8 +131,20 @@ final class ComboGridView extends View {
         invalidate();
     }
 
-    /** Let go of every button and forget the current touch. */
+    @Override
+    public void sendKey(int code, boolean down) {
+        listener.sendKey(code, down);
+    }
+
+    @Override
+    public void onMacroEnd() {
+        runningSlot = NONE;
+        invalidate();
+    }
+
+    /** Stop the macro, let go of every button and forget the current touch. */
     void releaseAll() {
+        runner.stop();
         while (pressed.size() > 0) release(pressed.keyAt(0));
         stopTracking();
     }
@@ -235,7 +263,7 @@ final class ComboGridView extends View {
             if (combo == null || (dragging && slot == trackedSlot)) {
                 drawEmpty(canvas, slot == target || slot == trackedSlot);
             } else {
-                boolean active = pressed.indexOfValue(slot) >= 0 || slot == target
+                boolean active = pressed.indexOfValue(slot) >= 0 || slot == runningSlot || slot == target
                         || slot == trackedSlot;
                 drawCombo(canvas, combo, active);
             }
@@ -245,6 +273,10 @@ final class ComboGridView extends View {
             cell.offset(dragX - downX, dragY - downY);
             drawCombo(canvas, slots[trackedSlot], true);
         }
+    }
+
+    private Combo running() {
+        return runningSlot == NONE ? null : slots[runningSlot];
     }
 
     private void placeCell(int slot) {
@@ -284,7 +316,10 @@ final class ComboGridView extends View {
         drawLine(canvas, combo.name, 13, 10, room, cell.centerY() - dp(1));
         text.setAlpha(170);
         text.setTypeface(Typeface.DEFAULT);
-        drawLine(canvas, Combo.describe(combo.keys), 10, 7.5f, room, cell.centerY() + dp(14));
+        String detail = !combo.isMacro() ? Combo.describe(combo.keys)
+                : combo == running() ? getContext().getString(R.string.macro_stop)
+                : getContext().getString(R.string.macro_steps, combo.steps.size());
+        drawLine(canvas, detail, 10, 7.5f, room, cell.centerY() + dp(14));
         text.setAlpha(255);
     }
 
