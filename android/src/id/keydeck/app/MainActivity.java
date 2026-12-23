@@ -52,7 +52,7 @@ import org.json.JSONObject;
 public class MainActivity extends Activity
         implements QrScannerView.Listener, ScreenStreamView.Listener, TouchpadView.Listener,
         GamepadView.Listener, View.OnClickListener, TextView.OnEditorActionListener,
-        DeckBridge.Callback, KeyboardPanel.Host, SettingsDialog.Host, JpegFrameDecoder.Sink,
+        DeckBridge.Callback, ComboPanel.Host, SettingsDialog.Host, JpegFrameDecoder.Sink,
         H264Decoder.Listener, TextureView.SurfaceTextureListener {
 
     private static final int REQUEST_CAMERA = 1001;
@@ -511,6 +511,12 @@ public class MainActivity extends Activity
         if (client != null) client.sendKey(code, down);
     }
 
+    @Override
+    public void runAction(String id) {
+        DeckTransport client = this.client;
+        if (client != null) client.sendAction(id);
+    }
+
     private void sendMove(int dx, int dy) {
         DeckTransport client = this.client;
         if (client != null) client.sendMove(dx, dy);
@@ -882,6 +888,9 @@ public class MainActivity extends Activity
             combos.releaseAll();
             setStatus(getString(R.string.status_connected), Ui.COLOR_OK);
             client.sendReset();
+            // Older receivers ignore this, and the feature stays hidden.
+            combos.setActions(PcActions.NONE);
+            client.sendActionList();
             if (gamepadMode && gamepadView != null) {
                 client.sendGamepad(gamepadView.getStateMask(),
                         gamepadView.getAnalogX(), gamepadView.getAnalogY());
@@ -903,6 +912,7 @@ public class MainActivity extends Activity
     public void onSocketClosed(String reason) {
         mainHandler.post(() -> {
             if (!deckVisible) return;
+            combos.setActions(PcActions.NONE);
             releaseHeldKeys();
             if (touchpadView != null) touchpadView.cancelGesture();
             setDrag(false);
@@ -984,7 +994,13 @@ public class MainActivity extends Activity
         try {
             JSONObject message = new JSONObject(text);
             String type = message.optString("t");
-            if ("a".equals(type)) {
+            if ("al".equals(type)) {
+                final PcActions actions = PcActions.fromMessage(message);
+                mainHandler.post(() -> combos.setActions(actions));
+            } else if ("xr".equals(type)) {
+                final String error = message.optInt("ok") == 1 ? null : message.optString("e");
+                mainHandler.post(() -> combos.onActionResult(error));
+            } else if ("a".equals(type)) {
                 audioPlayer.enqueue(message.optInt("r", 16000), message.optString("d"));
             } else if ("f".equals(type)) {
                 frameDecoder.submit(message.optString("d"),

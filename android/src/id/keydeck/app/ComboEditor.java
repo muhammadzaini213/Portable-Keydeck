@@ -21,14 +21,19 @@ import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
-/** Full-screen editor for one DECK button: name, colour, and keys or macro steps. */
+/** Full-screen editor for one DECK button: name, colour, and keys, macro steps or a PC action. */
 final class ComboEditor {
     interface Result {
         /** The new button, or null to empty the slot. */
         void onCombo(Combo combo);
     }
 
+    // What the button does (the three tabs).
+    private static final int COMBO = 0;
+    private static final int MACRO = 1;
+    private static final int ACTION = 2;
 
     private static final int[] WAITS_MS = {100, 250, 500, 1000, 2000, 3000, 5000, 10_000};
 
@@ -38,24 +43,32 @@ final class ComboEditor {
     private final Button[] swatches = new Button[Combo.COLORS.length];
     private final Button comboTab;
     private final Button macroTab;
+    private final Button actionTab;
     private final KeyPicker picker;
     private final LinearLayout macroBox;
     private final LinearLayout stepList;
     private final List<MacroStep> steps = new ArrayList<>();
-    private boolean macro;
+    private final PcActions actions;
+    private final LinearLayout actionBox;
+    /** The chosen action; may be one this PC does not offer (any more). */
+    private String actionId;
+    private int type;
     private int color;
 
-    static void show(Activity activity, Combo combo, Runnable tap, Result result) {
-        new ComboEditor(activity, combo, tap, result);
+    static void show(Activity activity, Combo combo, PcActions actions, Runnable tap, Result result) {
+        new ComboEditor(activity, combo, actions, tap, result);
     }
 
-    private ComboEditor(Activity activity, Combo combo, Runnable tap, final Result result) {
+    private ComboEditor(Activity activity, Combo combo, PcActions actions, Runnable tap, final Result result) {
         this.activity = activity;
+        this.actions = actions;
         this.tap = tap;
         final Dialog dialog = new Dialog(activity, android.R.style.Theme_Material_NoActionBar);
         color = combo == null ? 0 : combo.color;
-        macro = combo != null && combo.isMacro();
-        if (macro) steps.addAll(combo.steps);
+        actionId = combo == null ? null : combo.action;
+        type = actionId != null ? ACTION
+                : combo != null && combo.isMacro() ? MACRO : COMBO;
+        if (type == MACRO) steps.addAll(combo.steps);
 
         LinearLayout box = page(combo == null ? R.string.combo_new : R.string.combo_edit);
         LinearLayout bar = (LinearLayout) box.getChildAt(0);
@@ -77,7 +90,6 @@ final class ComboEditor {
         name.setSingleLine(true);
         name.setTextColor(Ui.COLOR_TEXT);
         name.setTextSize(15);
-        name.setHint(R.string.combo_name_hint);
         name.setHintTextColor(0x809A9A9A);
         name.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         name.setImeOptions(EditorInfo.IME_ACTION_DONE);
@@ -109,13 +121,17 @@ final class ComboEditor {
 
         LinearLayout tabs = new LinearLayout(activity);
         tabs.setPadding(0, 0, 0, dp(8));
-        comboTab = Ui.button(activity, activity.getString(R.string.combo_type_keys), 0, 0, 0, v -> setMacro(false));
-        macroTab = Ui.button(activity, activity.getString(R.string.combo_type_macro), 0, 0, 0, v -> setMacro(true));
+        comboTab = Ui.button(activity, activity.getString(R.string.combo_type_keys), 0, 0, 0, v -> setType(COMBO));
+        macroTab = Ui.button(activity, activity.getString(R.string.combo_type_macro), 0, 0, 0, v -> setType(MACRO));
+        actionTab = Ui.button(activity, activity.getString(R.string.combo_type_action), 0, 0, 0, v -> setType(ACTION));
+        // Hidden with receivers that have no actions (before v1.5).
+        actionTab.setVisibility(actions.supported || actionId != null ? View.VISIBLE : View.GONE);
         tabs.addView(comboTab, Ui.barButtonLp(activity));
         tabs.addView(macroTab, Ui.barButtonLp(activity));
+        tabs.addView(actionTab, Ui.barButtonLp(activity));
         box.addView(tabs);
 
-        picker = new KeyPicker(activity, combo == null || macro ? new int[0] : combo.keys, tap);
+        picker = new KeyPicker(activity, combo == null ? new int[0] : combo.keys, tap);
         box.addView(picker.view());
 
         macroBox = new LinearLayout(activity);
@@ -131,6 +147,11 @@ final class ComboEditor {
         macroBox.addView(adders);
         box.addView(macroBox);
         showSteps();
+
+        actionBox = new LinearLayout(activity);
+        actionBox.setOrientation(LinearLayout.VERTICAL);
+        box.addView(actionBox);
+        showActions();
         applyType();
 
         openFullScreen(dialog, box);
@@ -211,17 +232,21 @@ final class ComboEditor {
         }
     }
 
-    private void setMacro(boolean on) {
+    private void setType(int chosen) {
         tap.run();
-        macro = on;
+        type = chosen;
         applyType();
     }
 
     private void applyType() {
-        styleTab(comboTab, !macro);
-        styleTab(macroTab, macro);
-        picker.view().setVisibility(macro ? View.GONE : View.VISIBLE);
-        macroBox.setVisibility(macro ? View.VISIBLE : View.GONE);
+        styleTab(comboTab, type == COMBO);
+        styleTab(macroTab, type == MACRO);
+        styleTab(actionTab, type == ACTION);
+        picker.view().setVisibility(type == COMBO ? View.VISIBLE : View.GONE);
+        macroBox.setVisibility(type == MACRO ? View.VISIBLE : View.GONE);
+        actionBox.setVisibility(type == ACTION ? View.VISIBLE : View.GONE);
+        name.setHint(type == COMBO ? R.string.combo_name_hint
+                : type == MACRO ? R.string.macro_name_hint : R.string.action_name_hint);
     }
 
     private void styleTab(Button tab, boolean on) {
@@ -233,7 +258,16 @@ final class ComboEditor {
     /** Null (with a message) while something is missing. */
     private Combo build() {
         String typed = name.getText().toString().trim();
-        if (macro) {
+        if (type == ACTION) {
+            if (actionId == null) {
+                toast(activity.getString(R.string.action_pick));
+                return null;
+            }
+            String known = actions.names.get(actionId);
+            if (typed.isEmpty()) typed = known != null ? known : activity.getString(R.string.action_on_pc);
+            return Combo.action(typed, color, actionId);
+        }
+        if (type == MACRO) {
             if (steps.isEmpty()) {
                 toast(activity.getString(R.string.macro_no_steps));
                 return null;
@@ -247,6 +281,44 @@ final class ComboEditor {
             return null;
         }
         return new Combo(typed.isEmpty() ? ComboProfile.cleanName(Combo.describe(keys)) : typed, color, keys);
+    }
+
+    // ------------------------------------------------------------------
+    // Actions on the PC
+    // ------------------------------------------------------------------
+    private void showActions() {
+        actionBox.removeAllViews();
+        TextView note = new TextView(activity);
+        note.setText(!actions.supported ? R.string.action_offline
+                : !actions.on ? R.string.action_off
+                : actions.names.isEmpty() ? R.string.action_none : R.string.action_pick);
+        note.setTextColor(Ui.COLOR_MUTED);
+        note.setTextSize(13);
+        note.setPadding(dp(6), dp(4), dp(6), dp(8));
+        actionBox.addView(note);
+        for (Map.Entry<String, String> entry : actions.names.entrySet()) {
+            addAction(entry.getKey(), entry.getValue());
+        }
+        if (actionId != null && !actions.names.containsKey(actionId)) {
+            addAction(actionId, activity.getString(R.string.action_missing));
+        }
+    }
+
+    private void addAction(final String id, String label) {
+        boolean chosen = id.equals(actionId);
+        Button button = Ui.button(activity, (chosen ? "✓  " : "") + label,
+                chosen ? Ui.COLOR_ACCENT : Ui.COLOR_TEXT, chosen ? Ui.COLOR_ACCENT_BG : Ui.COLOR_PANEL,
+                chosen ? Ui.COLOR_ACCENT : Ui.COLOR_BORDER, tapped(v -> {
+                    actionId = id;
+                    showActions();
+                }));
+        button.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        button.setSingleLine(true);
+        button.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+        lp.topMargin = dp(4);
+        actionBox.addView(button, lp);
     }
 
     // ------------------------------------------------------------------

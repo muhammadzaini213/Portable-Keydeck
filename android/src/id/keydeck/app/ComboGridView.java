@@ -15,12 +15,14 @@ import android.view.ViewConfiguration;
 /**
  * The button grid of the DECK page. A touched button holds its keys until the
  * finger lifts, several at once; a macro button plays its steps, and touching
- * any button stops a macro that is running; in layout mode a drag swaps two slots and a
- * tap edits one. A long press on an empty slot always edits it.
+ * any button stops a macro that is running; an action button asks the PC to
+ * start something. In layout mode a drag swaps two slots and a tap edits one. A long press on an empty slot always edits it.
  */
 final class ComboGridView extends View implements MacroRunner.Listener {
     interface Listener {
         void sendKey(int code, boolean down);
+
+        void onRunAction(String id);
 
         void onKeyTap();
 
@@ -106,6 +108,7 @@ final class ComboGridView extends View implements MacroRunner.Listener {
             return;
         }
         pressed.put(pointer, slot);
+        if (slots[slot].action != null) listener.onRunAction(slots[slot].action);
         for (int code : slots[slot].keys) {
             int count = keysDown.get(code);
             keysDown.put(code, count + 1);
@@ -316,7 +319,8 @@ final class ComboGridView extends View implements MacroRunner.Listener {
         drawLine(canvas, combo.name, 13, 10, room, cell.centerY() - dp(1));
         text.setAlpha(170);
         text.setTypeface(Typeface.DEFAULT);
-        String detail = !combo.isMacro() ? Combo.describe(combo.keys)
+        String detail = combo.action != null ? getContext().getString(R.string.action_on_pc)
+                : !combo.isMacro() ? Combo.describe(combo.keys)
                 : combo == running() ? getContext().getString(R.string.macro_stop)
                 : getContext().getString(R.string.macro_steps, combo.steps.size());
         drawLine(canvas, detail, 10, 7.5f, room, cell.centerY() + dp(14));

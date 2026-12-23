@@ -9,7 +9,7 @@ import java.util.List;
 
 /**
  * One button of the DECK page: a name, a colour, and either the keys it holds
- * down or the steps of a macro it runs.
+ * down, the steps of a macro it runs, or the ID of an action on the PC.
  */
 final class Combo {
     static final int MAX_NAME = 24;
@@ -24,24 +24,31 @@ final class Combo {
 
     final String name;
     final int color;
-    /** Linux key codes in the order they go down; null for a macro. */
+    /** Linux key codes in the order they go down; empty for a macro or an action. */
     final int[] keys;
-    /** Null for a key combo. */
+    /** Null unless this is a macro. */
     final List<MacroStep> steps;
+    /** Null unless this starts an action on the PC. */
+    final String action;
 
-    private Combo(String name, int color, int[] keys, List<MacroStep> steps) {
+    private Combo(String name, int color, int[] keys, List<MacroStep> steps, String action) {
         this.name = name;
         this.color = color;
         this.keys = keys;
         this.steps = steps;
+        this.action = action;
     }
 
     Combo(String name, int color, int... keys) {
-        this(name, color, keys, null);
+        this(name, color, keys, null, null);
     }
 
     static Combo macro(String name, int color, List<MacroStep> steps) {
-        return new Combo(name, color, null, steps);
+        return new Combo(name, color, new int[0], steps, null);
+    }
+
+    static Combo action(String name, int color, String id) {
+        return new Combo(name, color, new int[0], null, id);
     }
 
     boolean isMacro() {
@@ -68,10 +75,12 @@ final class Combo {
 
     // ------------------------------------------------------------------
     // JSON: {"n":"Copy","c":0,"k":[29,46]} or {"n":…,"c":…,"s":[steps]}
+    // or {"n":…,"c":…,"a":"<action ID>"}
     // Everything is checked: an imported file goes through here too.
     // ------------------------------------------------------------------
     JSONObject toJson() throws JSONException {
         JSONObject json = new JSONObject().put("n", name).put("c", color);
+        if (action != null) return json.put("a", action);
         if (!isMacro()) return json.put("k", keysToJson(keys));
         JSONArray list = new JSONArray();
         for (MacroStep step : steps) list.put(step.toJson());
@@ -83,6 +92,11 @@ final class Combo {
         int color = json.getInt("c");
         if (name.length() > MAX_NAME || color < 0 || color >= COLORS.length) {
             throw new JSONException("bad button");
+        }
+        if (json.has("a")) {
+            String id = json.getString("a");
+            if (!PcActions.isId(id)) throw new JSONException("bad action ID");
+            return action(name, color, id);
         }
         if (!json.has("s")) return new Combo(name, color, keysFromJson(json.getJSONArray("k")));
         JSONArray list = json.getJSONArray("s");

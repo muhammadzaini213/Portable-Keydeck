@@ -146,4 +146,15 @@
     <string name="combo_inventory">Inventory</string>
     <string name="combo_overlay">Steam overlay</string>
     <string name="combo_menu">Menu</string>
+    <string name="combo_type_action">PC action</string>
+    <string name="action_on_pc">on the PC</string>
+    <string name="macro_name_hint">Name (empty = “Macro”)</string>
+    <string name="action_name_hint">Name (empty = the action’s name)</string>
+    <string name="action_pick">Pick an action of this PC</string>
+    <string name="action_none">No actions yet. Add them in the KeyDeck window on the PC.</string>
+    <string name="action_off">Actions are turned off. Turn them on in the KeyDeck window on the PC.</string>
+    <string name="action_offline">Connect to the PC to see its actions.</string>
+    <string name="action_missing">Not on this PC</string>
+    <string name="action_unavailable">Not available: actions are off on the PC, or this one is not in its list</string>
+    <string name="action_failed">The PC could not start this action</string>
 </resources>

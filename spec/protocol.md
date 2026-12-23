@@ -1,6 +1,6 @@
 # Protocol
 
-Code: `tauri/src-tauri/server/src/lib.rs` (HTTP, sessions), `ws.rs` (framing), `secure.rs` (handshake, encryption), `discovery.rs` (LAN discovery), `session.rs` (messages), `stream.rs`, `audio.rs`; Android `DeckSocketClient`, `SecureChannel`, `ReceiverFinder`. Tests: `tauri/src-tauri/server/tests/protocol.rs`, `tests/protocol/`.
+Code: `tauri/src-tauri/server/src/lib.rs` (HTTP, sessions), `ws.rs` (framing), `secure.rs` (handshake, encryption), `discovery.rs` (LAN discovery), `session.rs` (messages), `actions.rs` (PC actions), `stream.rs`, `audio.rs`; Android `DeckSocketClient`, `SecureChannel`, `ReceiverFinder`. Tests: `tauri/src-tauri/server/tests/protocol.rs`, `tests/protocol/`.
 
 ## Transport
 
@@ -77,6 +77,8 @@ Each message is the decrypted plaintext of one binary frame. Field `t` selects t
 | `ao` | phone-only audio | `phone` |
 | `v` | display fit | `w`, `h`: phone size in px; `0, 0` restores |
 | `g` | gamepad state | `m`: button mask, `x`, `y`: stick `-1..1` |
+| `al` | subscribe to the list of PC actions | — ; answered with `al`, and again after every change |
+| `x` | start a PC action | `i`: ID from the list, a string; answered with `xr`. Any other field is ignored |
 | `reset` | release everything | — |
 
 Unknown types are ignored.
@@ -88,5 +90,14 @@ Unknown types are ignored.
 | `f` | screen frame | `w`, `h`: px, `d`: base64 JPEG |
 | `v` | H.264 access unit | `w`, `h`: px, `d`: base64 Annex B access unit (starts with an access unit delimiter; SPS and PPS precede every keyframe) |
 | `a` | audio chunk | `r`: sample rate (16000), `d`: base64 PCM16 little-endian mono, 80 ms |
+| `al` | PC actions | `on`: `1` / `0`, `a`: list of `{"i": ID, "n": name}`, empty while off |
+| `xr` | answer to `x` | `ok`: `1` started, `0` not; `e`: `null`, `off`, `unknown`, `repeated` or `failed` |
 
-Frames and audio are sent only to clients that asked for them with `s` / `au`.
+Frames and audio are sent only to clients that asked for them with `s` / `au`, and the action list only after `al`, so older apps never get it. Receivers before v1.5 ignore `al`; the app then hides PC actions.
+
+## PC actions
+
+- An action is a name (1 to 24 characters), a command line (1 to 1000 characters, one line) and a random 64-bit ID (16 hex digits) made by the receiver. At most 32. Commands never leave the PC and the protocol has no way to add or change one.
+- Off and empty by default. Switching off or removing an entry works at once, also for a phone that still shows the button.
+- `x` with an ID that is not in the list, or while the feature is off, is refused and logged. The same action does not start twice within 500 ms.
+- The command runs in the system shell (`/bin/sh -c`, `cmd /D /S /C`) as the receiver's user, in the home folder, without input or output, in its own process group so it outlives the receiver. `ok: 1` means the shell started; a command that ends with an error is logged with its exit code.

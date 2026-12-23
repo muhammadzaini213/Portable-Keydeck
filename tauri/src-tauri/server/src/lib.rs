@@ -13,6 +13,7 @@
 //! UDP on the same port answers discovery requests from paired phones
 //! (`discovery.rs`).
 
+pub mod actions;
 pub mod audio;
 #[cfg(any(windows, target_os = "macos", test))]
 mod audio_native;
@@ -38,6 +39,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use actions::Actions;
 use audio::{AudioRouter, AudioStreamer};
 use display::DisplaySizer;
 use input::Deck;
@@ -58,6 +60,8 @@ pub struct Config {
     pub event_log: Option<PathBuf>,
     /// Pairing token; a random one is generated on start when `None`.
     pub token: Option<String>,
+    /// What the phone may start on this PC; empty and off by default.
+    pub actions: Arc<Actions>,
     pub log: Logger,
 }
 
@@ -69,6 +73,7 @@ impl Config {
             dry_run: false,
             event_log: None,
             token: None,
+            actions: Arc::default(),
             log,
         }
     }
@@ -93,6 +98,7 @@ pub struct Services {
     pub audio: AudioStreamer,
     pub router: Arc<AudioRouter>,
     pub display: DisplaySizer,
+    pub actions: Arc<Actions>,
     pub log: Logger,
     pub dry_run: bool,
     /// Set while a phone holds the WebSocket; a second one is refused.
@@ -197,6 +203,7 @@ impl Server {
             audio,
             router,
             display,
+            actions: config.actions.clone(),
             log: log.clone(),
             dry_run: config.dry_run,
             phone_connected: AtomicBool::new(false),

@@ -299,6 +299,17 @@ final class DeckSocketClient implements DeckTransport {
     }
 
     @Override
+    public void sendActionList() {
+        sendText("{\"t\":\"al\"}");
+    }
+
+    /** The ID was checked to be hexadecimal, so it needs no escaping. */
+    @Override
+    public void sendAction(String id) {
+        sendText("{\"t\":\"x\",\"i\":\"" + id + "\"}");
+    }
+
+    @Override
     public void sendReset() {
         sendText("{\"t\":\"reset\"}");
     }

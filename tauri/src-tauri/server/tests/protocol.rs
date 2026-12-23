@@ -6,10 +6,11 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use keydeck_server::actions::{ActionSet, Actions};
 use keydeck_server::{discovery, secure, Config, Logger, Server};
 
 fn protocol_dir() -> PathBuf {
@@ -28,10 +29,18 @@ fn free_port() -> u16 {
 /// a port from `free_port` can be taken before the server binds it, so a
 /// busy port is retried with another one.
 fn start_server(event_log: Option<PathBuf>) -> (Server, u16) {
+    start_server_with(event_log, Arc::default(), Arc::new(|_| {}))
+}
+
+fn start_server_with(
+    event_log: Option<PathBuf>,
+    actions: Arc<Actions>,
+    log: Logger,
+) -> (Server, u16) {
     for _ in 0..20 {
         let port = free_port();
-        let quiet: Logger = Arc::new(|_| {});
-        let mut config = Config::new(port, quiet);
+        let mut config = Config::new(port, log.clone());
+        config.actions = actions.clone();
         config.bind = "127.0.0.1".into();
         config.dry_run = true;
         config.event_log = event_log.clone();
@@ -169,6 +178,12 @@ impl Ws {
     fn send_json(&mut self, text: &str) {
         let sealed = self.session.send.seal(text.as_bytes()).unwrap();
         send_raw(&mut self.stream, 0x2, &sealed);
+    }
+
+    fn read_json(&mut self) -> serde_json::Value {
+        let (op, payload) = read_raw(&mut self.stream);
+        assert_eq!(op, 0x2);
+        serde_json::from_slice(&self.session.recv.open(&payload).unwrap()).unwrap()
     }
 
     fn close(mut self) {
@@ -456,4 +471,81 @@ fn paired_phones_find_the_receiver_without_learning_the_token() {
 
     server.stop();
     assert!(discover(port, [0x5a; 16]).is_none(), "stop() ends discovery");
+}
+
+fn wait_for(path: &std::path::Path) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        if path.exists() {
+            return true;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    false
+}
+
+#[test]
+fn the_phone_starts_registered_actions_by_id_only() {
+    use serde_json::json;
+    let dir = std::env::temp_dir().join(format!("keydeck actions {}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (good, evil) = (dir.join("good"), dir.join("evil"));
+    // Quotes and a space in the path: the command line reaches the shell as typed.
+    let command = |path: &std::path::Path| format!("echo hi > \"{}\"", path.display());
+    let set = |on: bool| {
+        ActionSet::from_json(&json!({"on": on, "list": [
+            {"id": "00000000000000aa", "name": "Good", "command": command(&good)}]}))
+        .unwrap()
+    };
+    let actions = Arc::new(Actions::new(set(false)));
+    let lines = Arc::new(Mutex::new(Vec::<String>::new()));
+    let sink = lines.clone();
+    let log: Logger = Arc::new(move |line: &str| sink.lock().unwrap().push(line.to_string()));
+    let (mut server, port) = start_server_with(None, actions.clone(), log);
+    let mut ws = Ws::connect(port, server.token());
+    let run = r#"{"t":"x","i":"00000000000000aa"}"#;
+
+    // Off: no names go out and nothing starts, even with a known ID.
+    ws.send_json(r#"{"t":"al"}"#);
+    assert_eq!(ws.read_json(), json!({"t": "al", "on": 0, "a": []}));
+    ws.send_json(run);
+    assert_eq!(ws.read_json(), json!({"t": "xr", "ok": 0, "e": "off"}));
+
+    // Switched on in the window: the phone hears about it without asking.
+    actions.set(set(true));
+    assert_eq!(
+        ws.read_json(),
+        json!({"t": "al", "on": 1, "a": [{"i": "00000000000000aa", "n": "Good"}]})
+    );
+
+    // Commands, names and wrong types from the phone start nothing.
+    let evil_command = command(&evil);
+    for id in ["ffffffffffffffff", "Good", "", evil_command.as_str()] {
+        ws.send_json(&json!({"t": "x", "i": id, "command": evil_command}).to_string());
+        assert_eq!(ws.read_json(), json!({"t": "xr", "ok": 0, "e": "unknown"}), "{id}");
+    }
+    ws.send_json(&json!({"t": "x", "i": 0, "command": evil_command}).to_string());
+    ws.send_json(&json!({"t": "x", "command": evil_command}).to_string());
+    assert!(!good.exists());
+
+    ws.send_json(run);
+    assert_eq!(ws.read_json(), json!({"t": "xr", "ok": 1, "e": null}));
+    ws.send_json(run);
+    assert_eq!(ws.read_json(), json!({"t": "xr", "ok": 0, "e": "repeated"}));
+    assert!(wait_for(&good), "the action ran");
+    assert!(!evil.exists());
+
+    // Removed from the list: the old ID is worth nothing.
+    actions.set(ActionSet { on: true, list: Vec::new() });
+    assert_eq!(ws.read_json(), json!({"t": "al", "on": 1, "a": []}));
+    ws.send_json(run);
+    assert_eq!(ws.read_json(), json!({"t": "xr", "ok": 0, "e": "unknown"}));
+
+    server.stop();
+    let lines = lines.lock().unwrap().join("\n");
+    assert!(lines.contains("[action] started \"Good\""), "{lines}");
+    assert!(lines.contains("refused: unknown ID \"ffffffffffffffff\""), "{lines}");
+    assert!(lines.contains("refused: actions are turned off"), "{lines}");
+    let _ = std::fs::remove_dir_all(&dir);
 }
