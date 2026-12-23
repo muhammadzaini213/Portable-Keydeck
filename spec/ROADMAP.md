@@ -22,6 +22,10 @@ Keyboard, touchpad, screen stream, audio, gamepad and display fit over Wi-Fi; Ru
 - H.264 screen stream with JPEG as the fallback (#26).
 - Gamepad and audio on Windows and macOS (#27).
 
+## v1.2.2
+
+- Launcher icon follows the launcher's shape (#36).
+
 ## After v1.0
 
 Ideas that are not planned into a milestone yet.
