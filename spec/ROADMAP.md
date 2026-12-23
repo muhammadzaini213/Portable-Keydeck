@@ -14,7 +14,7 @@ Keyboard, touchpad, screen stream, audio, gamepad and display fit over Wi-Fi; Ru
 - Sign every APK with the same key from CI secrets (#15).
 - Encrypt and authenticate all phone-PC traffic (#16).
 
-## v1.2.0
+## v1.2.0 (released)
 
 - Split the Android activity into smaller classes (#23).
 - Tray icon, hide to tray and start with the computer (#24).
@@ -22,9 +22,21 @@ Keyboard, touchpad, screen stream, audio, gamepad and display fit over Wi-Fi; Ru
 - H.264 screen stream with JPEG as the fallback (#26).
 - Gamepad and audio on Windows and macOS (#27).
 
-## v1.2.2
+## v1.2.2 (released)
 
 - Launcher icon follows the launcher's shape (#36).
+
+## v1.3.0
+
+- DECK page: a grid of buttons with a name, a colour and a key combo, set up on the phone (#38).
+
+## v1.4.0
+
+- Macros and profiles for the DECK page: steps in order with delays, a set of buttons per use, export and import (#39).
+
+## v1.5.0
+
+- DECK buttons that open apps or run scripts on the PC (#40). Actions are registered in the receiver; the phone only sends an ID from that list and can never send a command. Off and empty by default.
 
 ## After v1.0
 

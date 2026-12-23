@@ -28,6 +28,8 @@
 
 **Screen stream and audio:** the PC sends H.264 video (24 fps, decoded in hardware on the phone; JPEG frames when ffmpeg or the phone cannot do H.264) and PCM audio to the phone — tap or drag the stream as an absolute pointer, or route all laptop audio to the phone only (PipeWire/PulseAudio).
 
+**DECK page:** a grid of 16 buttons you set up yourself — each one has a name, a colour and a key combo (Ctrl+C, Alt+Tab, Print Screen, volume, play/pause, …). It takes the place of the keyboard, so the PC screen or touchpad stays in view.
+
 **Gamepad mode:** the MHFU Pad layout is built into the same app — send button and analog state to a `KeyDeck Gamepad` uinput device with a RetroArch autoconfig profile (Linux), a virtual Xbox 360 pad (Windows with ViGEmBus), or RetroArch's default keyboard keys (macOS, Windows without the driver).
 
 **Switch mid-session:** the GAMEPAD button in the header and the KEYDECK button on the gamepad layer swap modes without disconnecting — no reconnect, no lost session.
@@ -75,7 +77,8 @@ The phone and the PC must be on the same Wi-Fi network (USB tethering works too)
 ## Controls
 
 - **Keyboard:** ABC / SYM layers, FN row (F1–F12), sticky CTRL/ALT/SHIFT/SUPER, arrows, TAB/CAPS/HOME/END/INS/DEL, auto-shift symbols, repeat on BKSP/DEL.
-- **Header:** connection status, **SCREEN** (shows the PC screen in the top area, gold while on; tap again for the touchpad), **GAMEPAD**, **⋮** settings and **PAIR**. Screen frames are sent only while SCREEN is on.
+- **Header:** connection status, **SCREEN** (shows the PC screen in the top area, gold while on; tap again for the touchpad), **DECK** (combo buttons instead of the keyboard, gold while on), **GAMEPAD**, **⋮** settings and **PAIR**. Screen frames are sent only while SCREEN is on.
+- **DECK:** hold an empty slot to add a button: name, colour, and the keys, picked on the KeyDeck keyboard. A button holds its keys while you touch it. **LAYOUT** moves (drag) and edits (tap) buttons, **RESET** brings back the default ones, **DONE** closes. Buttons are saved on the phone.
 - **Settings (⋮):** click sound, vibration, touchpad sensitivity and language (**Follow phone** / **English** / **Bahasa Indonesia**; applies at once and reconnects). Also on the scan screen, top right.
 - **Screen stream:** tap = left click, drag = left drag, 2-finger tap = right click, 2-finger drag = scroll. **FULL** makes the stream fullscreen and follows phone rotation; **EXIT** or Back leaves. ⋮ settings → **Screen stream** picks **Smooth (H.264)** or **Compatible (JPEG)**.
 - **Audio bar:** **AUDIO OFF / ON** streams PC audio to the phone; **OUT: LAPTOP+PHONE / PHONE ONLY** routes laptop audio to the phone only and restores it on exit or disconnect.
@@ -91,6 +94,7 @@ The phone and the PC must be on the same Wi-Fi network (USB tethering works too)
 | Feature | Linux | Windows | macOS |
 | --- | --- | --- | --- |
 | Keyboard + mouse input | uinput (`/dev/uinput`) | `SendInput` | Quartz (needs Accessibility) |
+| Print Screen and media keys (DECK) | yes | yes | Print Screen as F13, volume and mute; no play/pause, next, previous |
 | Gamepad | uinput (`KeyDeck Gamepad`) | Xbox 360 pad with the [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) driver, else keyboard keys | keyboard keys |
 | Screen stream | ffmpeg x11grab / native X11 | ffmpeg gdigrab / native GDI | ffmpeg avfoundation / native CoreGraphics (needs Screen Recording) |
 | H.264 stream (smooth, 24 fps) | ffmpeg libx264 | ffmpeg libx264 / Media Foundation | ffmpeg libx264 / VideoToolbox |
@@ -201,7 +205,7 @@ A tag build fails when `ANDROID_KEYSTORE_BASE64` is missing; pull requests and `
 ```text
 Portable-Keydeck/
 ├── android/                   # Native Android app (Java, no Gradle, API 21+)
-│   ├── src/id/keydeck/app/    # MainActivity (screens), KeyboardPanel, GamepadView, ScreenStreamView, transports
+│   ├── src/id/keydeck/app/    # MainActivity (screens), KeyboardPanel, ComboPanel (DECK), GamepadView, ScreenStreamView, transports
 │   ├── res/                   # Icon, strings, gold/dark theme
 │   ├── build.sh               # Build APK with Android build-tools directly
 │   └── AndroidManifest.xml

@@ -6,10 +6,11 @@
 - Launcher icon: adaptive on Android 8+ (`mipmap-anydpi-v26`, dark background layer and gold vector foreground, also used for themed icons on Android 13+); PNGs with transparent corners on older versions.
 - Start screen: QR scanner or pasted pairing URL (see [pairing.md](pairing.md)); reconnects automatically after a dropped connection.
 - Keyboard: ABC / SYM layers, FN row (F1–F12), sticky CTRL/ALT/SHIFT/SUPER, arrows, TAB/CAPS/HOME/END/INS/DEL, auto-shift symbols, repeat on BKSP/DEL. Touchpad in the top area, or the screen stream while **SCREEN** is on.
-- Header: connection status, **SCREEN**, **GAMEPAD**, **⋮** settings, **PAIR**.
+- **DECK** swaps the keyboard for a page of combo buttons ([deck.md](deck.md)).
+- Header: connection status, **SCREEN**, **DECK**, **GAMEPAD**, **⋮** settings, **PAIR**.
 - Settings: click sound (off by default), vibration (on by default), touchpad sensitivity, screen stream (**Smooth (H.264)** / **Compatible (JPEG)**, shown only when the phone has an H.264 decoder), language (**Follow phone** / **English** / **Bahasa Indonesia**; applies at once and reconnects). Stored in shared preferences.
 - Fullscreen stream follows phone rotation; only the status bar is hidden.
-- Code (`src/id/keydeck/app/`): `MainActivity` holds the three screens (scanner, deck, gamepad) and the connection; `KeyboardPanel` the keyboard, `SettingsDialog` and `TapFeedback` the settings, `AudioPlayer`, `JpegFrameDecoder` and `H264Decoder` the incoming streams, `PairingAddress` URL parsing, `Ui` and `Prefs` the shared colours, view builders and preference names; `DeckSocketClient` and `SecureChannel` the transport.
+- Code (`src/id/keydeck/app/`): `MainActivity` holds the three screens (scanner, deck, gamepad) and the connection; `KeyboardPanel` the keyboard, `ComboPanel`, `ComboGridView`, `ComboEditor` and `Combo` the DECK page, `SettingsDialog` and `TapFeedback` the settings, `AudioPlayer`, `JpegFrameDecoder` and `H264Decoder` the incoming streams, `PairingAddress` URL parsing, `Ui` and `Prefs` the shared colours, view builders and preference names; `DeckSocketClient` and `SecureChannel` the transport.
 - Strings in `res/values/` with the same keys in `values-in/` and `values-id/`.
 
 ## Desktop receiver (`tauri/`)

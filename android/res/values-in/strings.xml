@@ -50,4 +50,26 @@
     <string name="video_h264">Lancar (H.264)</string>
     <string name="video_jpeg">Kompatibel (JPEG)</string>
     <string name="video_fallback">H.264 tidak jalan di HP ini · memakai JPEG</string>
+    <string name="btn_deck">DECK</string>
+    <string name="combo_hint">Tahan kotak kosong untuk menambah tombol</string>
+    <string name="combo_hint_layout">Geser = pindah · ketuk = ubah</string>
+    <string name="combo_empty">Tahan untuk menambah tombol di sini</string>
+    <string name="combo_reset_confirm">Ganti semua tombol dengan tombol bawaan?</string>
+    <string name="combo_new">Tombol baru</string>
+    <string name="combo_edit">Ubah tombol</string>
+    <string name="combo_delete">Hapus</string>
+    <string name="combo_cancel">Batal</string>
+    <string name="combo_save">Simpan</string>
+    <string name="combo_name_hint">Nama (kosong = nama kombonya)</string>
+    <string name="combo_color">Warna</string>
+    <string name="combo_keys">Kombo</string>
+    <string name="combo_keys_hint">Pilih tombol di bawah</string>
+    <string name="combo_clear">Kosongkan</string>
+    <string name="combo_no_keys">Pilih minimal satu tombol</string>
+    <string name="combo_copy">Salin</string>
+    <string name="combo_paste">Tempel</string>
+    <string name="combo_undo">Urungkan</string>
+    <string name="combo_switch">Pindah jendela</string>
+    <string name="combo_screenshot">Screenshot</string>
+    <string name="combo_close_tab">Tutup tab</string>
 </resources>

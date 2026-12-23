@@ -41,7 +41,8 @@ import org.json.JSONObject;
  * Screen 1: QR scanner (native Camera + ZXing core) plus a manual URL field.
  * Screen 2: portrait deck with status header, mouse buttons, the streamed PC
  *           screen (ScreenStreamView, touch = absolute pointer input, with a
- *           fullscreen toggle) and the keyboard ({@link KeyboardPanel}).
+ *           fullscreen toggle) and the keyboard ({@link KeyboardPanel}) or the
+ *           DECK page of combo buttons ({@link ComboPanel}).
  * Screen 3: the gamepad ({@link GamepadView}).
  *
  * This class owns the screens and the connection; the keyboard, audio
@@ -87,6 +88,7 @@ public class MainActivity extends Activity
     private TouchpadView touchpadView;
     private Button streamFullButton;
     private Button viewToggleButton;
+    private Button combosButton;
     private Button modeButton;
     private FrameLayout gamepadLayer;
     private GamepadView gamepadView;
@@ -99,6 +101,7 @@ public class MainActivity extends Activity
     private Button audioButton;
     private Button audioOutButton;
     private KeyboardPanel keyboard;
+    private ComboPanel combos;
 
     private TapFeedback feedback;
     private final AudioPlayer audioPlayer = new AudioPlayer();
@@ -127,6 +130,8 @@ public class MainActivity extends Activity
     private int lastGamepadMask = 0;
     private boolean streamFullscreen = false;
     private boolean streamMode = true;
+    /** The DECK page is shown instead of the keyboard. */
+    private boolean combosShown = false;
     private boolean audioOn = false;
     private boolean audioPhoneOnly = false;
 
@@ -183,6 +188,7 @@ public class MainActivity extends Activity
         streamMode = !"touchpad".equals(prefs.getString(Prefs.VIEW_MODE, "screen"));
         audioOn = "on".equals(prefs.getString(Prefs.AUDIO, "off"));
         audioPhoneOnly = prefs.getBoolean(Prefs.AUDIO_ONLY, false);
+        combosShown = "combos".equals(prefs.getString(Prefs.INPUT, "keyboard"));
         gamepadMode = "gamepad".equals(prefs.getString(Prefs.MODE, "deck"));
         feedback = new TapFeedback(this);
         audioPlayer.setEnabled(audioOn);
@@ -339,20 +345,28 @@ public class MainActivity extends Activity
         connectionStatus.setText(getString(R.string.status_connecting));
         connectionStatus.setTextColor(Ui.COLOR_MUTED);
         connectionStatus.setTextSize(12);
-        connectionStatus.setPadding(dp(8), 0, dp(8), 0);
+        connectionStatus.setPadding(dp(6), 0, dp(2), 0);
         connectionStatus.setSingleLine(true);
+        connectionStatus.setEllipsize(android.text.TextUtils.TruncateAt.END);
         headerBar.addView(connectionStatus, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         // Screen stream on/off: gold while the PC screen is shown.
         viewToggleButton = makeButton(getString(R.string.btn_screen), Ui.COLOR_TEXT, Ui.COLOR_PANEL_2, Ui.COLOR_BORDER);
         Ui.addCompact(headerBar, viewToggleButton);
-        modeButton = makeButton(getString(R.string.btn_gamepad), Ui.COLOR_INK, Ui.COLOR_ACCENT, Ui.COLOR_ACCENT);
+        // Combo buttons on/off: gold while they replace the keyboard.
+        combosButton = makeButton(getString(R.string.btn_deck), Ui.COLOR_TEXT, Ui.COLOR_PANEL_2, Ui.COLOR_BORDER);
+        Ui.addCompact(headerBar, combosButton);
+        modeButton = makeButton(getString(R.string.btn_gamepad), Ui.COLOR_TEXT, Ui.COLOR_PANEL_2, Ui.COLOR_BORDER);
         Ui.addCompact(headerBar, modeButton);
         settingsButton = makeButton(getString(R.string.btn_settings), Ui.COLOR_TEXT, Ui.COLOR_PANEL_2, Ui.COLOR_BORDER);
         Ui.addCompact(headerBar, settingsButton);
         pairButton = makeButton(getString(R.string.btn_pair), Ui.COLOR_TEXT, Ui.COLOR_PANEL_2, Ui.COLOR_BORDER);
         Ui.addCompact(headerBar, pairButton);
+        // Five buttons on a 360dp phone: keep room for the status text.
+        for (Button button : new Button[]{viewToggleButton, combosButton, modeButton, settingsButton, pairButton}) {
+            button.setPadding(dp(6), dp(6), dp(6), dp(6));
+        }
 
         deckLayer.addView(headerBar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -428,6 +442,10 @@ public class MainActivity extends Activity
         keyboard = new KeyboardPanel(this, this);
         deckLayer.addView(keyboard.view(), new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        combos = new ComboPanel(this, this);
+        deckLayer.addView(combos.view(), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        applyInputArea();
     }
 
     private void buildGamepadLayer() {
@@ -652,6 +670,8 @@ public class MainActivity extends Activity
             setStreamFullscreen(!streamFullscreen);
         } else if (view == viewToggleButton) {
             setViewMode(!streamMode);
+        } else if (view == combosButton) {
+            setCombosShown(!combosShown);
         } else if (view == modeButton) {
             setGamepadMode(true);
         } else if (view == gpSwitchButton) {
@@ -856,7 +876,7 @@ public class MainActivity extends Activity
     public void onSocketClosed(String reason) {
         mainHandler.post(() -> {
             if (!deckVisible) return;
-            keyboard.releaseAllHeld();
+            releaseHeldKeys();
             frameDecoder.reset();
             audioPlayer.stop();
             if (DeckSocketClient.REASON_PAIRING_REJECTED.equals(reason)) {
@@ -1094,7 +1114,7 @@ public class MainActivity extends Activity
         if (headerBar != null) headerBar.setVisibility(visibility);
         if (mouseBar != null) mouseBar.setVisibility(visibility);
         if (audioBar != null) audioBar.setVisibility(visibility);
-        if (keyboard != null) keyboard.view().setVisibility(visibility);
+        applyInputArea();
         if (streamFullButton != null) {
             streamFullButton.setText(getString(on ? R.string.btn_exit : R.string.btn_full));
         }
@@ -1105,7 +1125,7 @@ public class MainActivity extends Activity
         setOrientation(on ? ActivityInfo.SCREEN_ORIENTATION_SENSOR
                 : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
         if (on) {
-            keyboard.releaseAllHeld();
+            releaseHeldKeys();
             hideKeyboard();
         }
         applyImmersive();
@@ -1123,11 +1143,37 @@ public class MainActivity extends Activity
             streamFullButton.setVisibility(streamMode && !streamFullscreen
                     ? View.VISIBLE : View.GONE);
         }
-        if (viewToggleButton != null) {
-            viewToggleButton.setBackground(Ui.roundedBox(this, streamMode ? Ui.COLOR_ACCENT : Ui.COLOR_PANEL_2, 8,
-                    streamMode ? Ui.COLOR_ACCENT : Ui.COLOR_BORDER));
-            viewToggleButton.setTextColor(streamMode ? Ui.COLOR_INK : Ui.COLOR_TEXT);
-        }
+        if (viewToggleButton != null) setHeaderButtonOn(viewToggleButton, streamMode);
+    }
+
+    /** Gold when on, like the bar buttons. */
+    private void setHeaderButtonOn(Button button, boolean on) {
+        button.setBackground(Ui.roundedBox(this, on ? Ui.COLOR_ACCENT : Ui.COLOR_PANEL_2, 8,
+                on ? Ui.COLOR_ACCENT : Ui.COLOR_BORDER));
+        button.setTextColor(on ? Ui.COLOR_INK : Ui.COLOR_TEXT);
+    }
+
+    /** Show the keyboard or the DECK page at the bottom; neither in fullscreen. */
+    private void applyInputArea() {
+        keyboard.view().setVisibility(!streamFullscreen && !combosShown ? View.VISIBLE : View.GONE);
+        combos.view().setVisibility(!streamFullscreen && combosShown ? View.VISIBLE : View.GONE);
+        setHeaderButtonOn(combosButton, combosShown);
+    }
+
+    /** Swap the keyboard for the DECK page and back. Nothing stays held. */
+    private void setCombosShown(boolean on) {
+        if (combosShown == on) return;
+        releaseHeldKeys();
+        keyboard.releaseModifiers();
+        combos.setEditing(false);
+        combosShown = on;
+        applyInputArea();
+        Prefs.get(this).edit().putString(Prefs.INPUT, on ? "combos" : "keyboard").apply();
+    }
+
+    private void releaseHeldKeys() {
+        keyboard.releaseAllHeld();
+        combos.releaseAll();
     }
 
     /** Switch the top area between screen stream (true) and touchpad (false). */
@@ -1163,7 +1209,7 @@ public class MainActivity extends Activity
         gamepadMode = on;
         Prefs.get(this).edit().putString(Prefs.MODE, on ? "gamepad" : "deck").apply();
         if (on) {
-            keyboard.releaseAllHeld();
+            releaseHeldKeys();
             if (streamFullscreen) setStreamFullscreen(false);
             if (streamView != null) {
                 streamView.cancelGesture();
@@ -1227,7 +1273,7 @@ public class MainActivity extends Activity
     private void showScanner() {
         deckVisible = false;
         mainHandler.removeCallbacks(reconnectRunnable);
-        keyboard.releaseAllHeld();
+        releaseHeldKeys();
         if (streamView != null) streamView.cancelGesture();
         if (touchpadView != null) touchpadView.cancelGesture();
         sendStream(false);
@@ -1277,6 +1323,8 @@ public class MainActivity extends Activity
     public void onBackPressed() {
         if (deckVisible && gamepadMode) {
             setGamepadMode(false);
+        } else if (deckVisible && !streamFullscreen && combosShown && combos.isEditing()) {
+            combos.setEditing(false);
         } else if (deckVisible && streamFullscreen) {
             setStreamFullscreen(false);
         } else if (deckVisible) {
@@ -1316,7 +1364,7 @@ public class MainActivity extends Activity
         // Only a connect made right before the next onResume may skip its reconnect.
         skipNextResumeConnect = false;
         scannerView.stop();
-        keyboard.releaseAllHeld();
+        releaseHeldKeys();
         if (streamView != null) streamView.cancelGesture();
         if (touchpadView != null) touchpadView.cancelGesture();
         sendStream(false);

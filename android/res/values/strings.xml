@@ -52,4 +52,26 @@
     <string name="video_h264">Smooth (H.264)</string>
     <string name="video_jpeg">Compatible (JPEG)</string>
     <string name="video_fallback">H.264 does not work on this phone · using JPEG</string>
+    <string name="btn_deck">DECK</string>
+    <string name="combo_hint">Hold an empty slot to add a button</string>
+    <string name="combo_hint_layout">Drag to move · tap to edit</string>
+    <string name="combo_empty">Hold to add a button here</string>
+    <string name="combo_reset_confirm">Replace all buttons with the default ones?</string>
+    <string name="combo_new">New button</string>
+    <string name="combo_edit">Edit button</string>
+    <string name="combo_delete">Delete</string>
+    <string name="combo_cancel">Cancel</string>
+    <string name="combo_save">Save</string>
+    <string name="combo_name_hint">Name (empty = the keys)</string>
+    <string name="combo_color">Colour</string>
+    <string name="combo_keys">Keys</string>
+    <string name="combo_keys_hint">Pick keys below</string>
+    <string name="combo_clear">Clear</string>
+    <string name="combo_no_keys">Pick at least one key</string>
+    <string name="combo_copy">Copy</string>
+    <string name="combo_paste">Paste</string>
+    <string name="combo_undo">Undo</string>
+    <string name="combo_switch">Switch window</string>
+    <string name="combo_screenshot">Screenshot</string>
+    <string name="combo_close_tab">Close tab</string>
 </resources>
