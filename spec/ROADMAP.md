@@ -35,9 +35,13 @@ Keyboard, touchpad, screen stream, audio, gamepad and display fit over Wi-Fi; Ru
 
 - Macros and profiles for the DECK page: steps in order with delays, a set of buttons per use, export and import (#39).
 
-## v1.5.0
+## v1.5.0 (released)
 
 - DECK buttons that open apps or run scripts on the PC (#40). Actions are registered in the receiver; the phone only sends an ID from that list and can never send a command. Off and empty by default.
+
+## v1.5.1
+
+- APK signed with a permanent release key, so later versions install as an update (#46).
 
 ## After v1.0
 
