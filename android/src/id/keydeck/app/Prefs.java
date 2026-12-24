@@ -8,6 +8,8 @@ final class Prefs {
     static final String FILE = "keydeck";
     static final String SERVER = "server";
     static final String SENS = "sens";
+    /** Two-finger scroll moves the content with the fingers (default on). */
+    static final String NATURAL_SCROLL = "natural_scroll";
     static final String VIEW_MODE = "view_mode";
     static final String AUDIO = "audio";
     static final String AUDIO_ONLY = "audio_only";

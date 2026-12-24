@@ -17,13 +17,17 @@ import android.widget.TextView;
 
 import java.util.Locale;
 
-/** The ⋮ settings dialog: tap feedback, touchpad sensitivity and language. */
+/** The ⋮ settings dialog: tap feedback, touchpad, screen stream and language. */
 final class SettingsDialog {
     interface Host {
         float sensitivity();
 
         /** Store a new sensitivity; returns the clamped value. */
         float setSensitivity(float value);
+
+        boolean naturalScroll();
+
+        void setNaturalScroll(boolean on);
 
         /** The phone can decode H.264. */
         boolean h264Available();
@@ -83,6 +87,15 @@ final class SettingsDialog {
         sensRow.addView(sensValue, new LinearLayout.LayoutParams(Ui.dp(ctx, 64), ViewGroup.LayoutParams.WRAP_CONTENT));
         sensRow.addView(sensUp, new LinearLayout.LayoutParams(Ui.dp(ctx, 48), ViewGroup.LayoutParams.WRAP_CONTENT));
         box.addView(sensRow);
+
+        CheckBox natural = new CheckBox(ctx);
+        natural.setText(R.string.settings_natural_scroll);
+        natural.setChecked(host.naturalScroll());
+        natural.setOnCheckedChangeListener((button, isChecked) -> host.setNaturalScroll(isChecked));
+        LinearLayout.LayoutParams naturalLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        naturalLp.topMargin = Ui.dp(ctx, 8);
+        box.addView(natural, naturalLp);
 
         if (host.h264Available()) {
             box.addView(Ui.sectionLabel(ctx, R.string.settings_video));

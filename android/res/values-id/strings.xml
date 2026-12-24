@@ -156,4 +156,5 @@
     <string name="action_missing">Tidak ada di PC ini</string>
     <string name="action_unavailable">Tidak tersedia: aksi dimatikan di PC, atau yang ini tidak ada di daftarnya</string>
     <string name="action_failed">PC tidak bisa menjalankan aksi ini</string>
+    <string name="settings_natural_scroll">Scroll natural (isi mengikuti jari)</string>
 </resources>

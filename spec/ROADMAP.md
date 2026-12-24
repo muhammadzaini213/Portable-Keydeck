@@ -39,9 +39,13 @@ Keyboard, touchpad, screen stream, audio, gamepad and display fit over Wi-Fi; Ru
 
 - DECK buttons that open apps or run scripts on the PC (#40). Actions are registered in the receiver; the phone only sends an ID from that list and can never send a command. Off and empty by default.
 
-## v1.5.1
+## v1.5.1 (released)
 
 - APK signed with a permanent release key, so later versions install as an update (#46).
+
+## v1.5.2
+
+- Two-finger scrolling follows the fingers, with a setting for the old direction (#48).
 
 ## After v1.0
 

@@ -8,7 +8,7 @@
 - Keyboard: ABC / SYM layers, FN row (F1–F12), sticky CTRL/ALT/SHIFT/SUPER, arrows, TAB/CAPS/HOME/END/INS/DEL, auto-shift symbols, repeat on BKSP/DEL. Touchpad in the top area, or the screen stream while **SCREEN** is on.
 - **DECK** swaps the keyboard for a page of combo buttons ([deck.md](deck.md)).
 - Header: connection status, **SCREEN**, **DECK**, **GAMEPAD**, **⋮** settings, **PAIR**.
-- Settings: click sound (off by default), vibration (on by default), touchpad sensitivity, screen stream (**Smooth (H.264)** / **Compatible (JPEG)**, shown only when the phone has an H.264 decoder), language (**Follow phone** / **English** / **Bahasa Indonesia**; applies at once and reconnects). Stored in shared preferences.
+- Settings: click sound (off by default), vibration (on by default), touchpad sensitivity, natural scrolling (on by default), screen stream (**Smooth (H.264)** / **Compatible (JPEG)**, shown only when the phone has an H.264 decoder), language (**Follow phone** / **English** / **Bahasa Indonesia**; applies at once and reconnects). Stored in shared preferences.
 - Fullscreen stream follows phone rotation; only the status bar is hidden.
 - Code (`src/id/keydeck/app/`): `MainActivity` holds the three screens (scanner, deck, gamepad) and the connection; `KeyboardPanel` the keyboard, `ComboPanel` and the classes listed in [deck.md](deck.md) the DECK page, `SettingsDialog` and `TapFeedback` the settings, `AudioPlayer`, `JpegFrameDecoder` and `H264Decoder` the incoming streams, `PairingAddress` URL parsing, `Ui` and `Prefs` the shared colours, view builders and preference names; `DeckSocketClient` and `SecureChannel` the transport.
 - Strings in `res/values/` with the same keys in `values-in/` and `values-id/`.

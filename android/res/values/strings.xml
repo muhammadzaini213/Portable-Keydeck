@@ -157,4 +157,5 @@
     <string name="action_missing">Not on this PC</string>
     <string name="action_unavailable">Not available: actions are off on the PC, or this one is not in its list</string>
     <string name="action_failed">The PC could not start this action</string>
+    <string name="settings_natural_scroll">Natural scrolling (content follows the fingers)</string>
 </resources>
