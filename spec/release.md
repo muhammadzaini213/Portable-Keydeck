@@ -22,5 +22,5 @@ When a milestone is done (or a patch is merged): `T=$(python3 scripts/version.py
 
 - APK: signed with `android/debug.keystore`. In CI it comes from the `ANDROID_KEYSTORE_BASE64` secret, with `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and optionally `ANDROID_KEY_PASSWORD` (defaults `android`, `keydeck`, the keystore password).
 - Tag builds set `ANDROID_REQUIRE_KEYSTORE=1`: without the keystore secret they fail instead of shipping a throwaway key that could not update the previous release. Pull requests and `main` builds fall back to a throwaway key.
-- Escape hatch until the keystore exists: the repository variable `ANDROID_ALLOW_THROWAWAY_KEY=true` lets tag builds use a throwaway key. Such a release must say in its notes that its APK cannot update, or be updated by, a properly signed one. Delete the variable once the secrets are set.
+- A tag build fails when the APK is not signed with the release certificate, SHA-256 `003561f2d8eb2b01ae42abc7d3a6e6defe19756fe18bf9cd9e54c3fa7666e6ec`. Releases up to v1.5.0 used throwaway keys, so moving from them to v1.5.1 or newer needs one uninstall.
 - Desktop installers are not code-signed.
