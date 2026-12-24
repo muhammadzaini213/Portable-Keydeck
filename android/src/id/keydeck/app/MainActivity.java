@@ -125,6 +125,7 @@ public class MainActivity extends Activity
     };
 
     private float sensitivity = 1.6f;
+    private boolean naturalScroll = true;
     private boolean dragOn = false;
     private boolean gamepadMode = false;
     private int lastGamepadMask = 0;
@@ -185,6 +186,7 @@ public class MainActivity extends Activity
 
         SharedPreferences prefs = Prefs.get(this);
         sensitivity = Ui.clamp(prefs.getFloat(Prefs.SENS, 1.6f), 0.6f, 3.0f);
+        naturalScroll = prefs.getBoolean(Prefs.NATURAL_SCROLL, true);
         streamMode = !"touchpad".equals(prefs.getString(Prefs.VIEW_MODE, "screen"));
         audioOn = "on".equals(prefs.getString(Prefs.AUDIO, "off"));
         audioPhoneOnly = prefs.getBoolean(Prefs.AUDIO_ONLY, false);
@@ -675,7 +677,9 @@ public class MainActivity extends Activity
 
     @Override
     public void onScroll(int wheel) {
-        sendWheel(wheel);
+        // The views report the wheel turning with the fingers; natural scrolling
+        // moves the content with them, so the wheel turns the other way.
+        sendWheel(naturalScroll ? -wheel : wheel);
     }
 
     @Override
@@ -1112,6 +1116,17 @@ public class MainActivity extends Activity
     @Override
     public boolean h264Available() {
         return videoDecoder != null;
+    }
+
+    @Override
+    public boolean naturalScroll() {
+        return naturalScroll;
+    }
+
+    @Override
+    public void setNaturalScroll(boolean on) {
+        naturalScroll = on;
+        Prefs.get(this).edit().putBoolean(Prefs.NATURAL_SCROLL, on).apply();
     }
 
     @Override
