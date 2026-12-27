@@ -8,6 +8,8 @@ Code: `tauri/src-tauri/server/src/lib.rs` (HTTP, sessions), `ws.rs` (framing), `
 - UDP on the same port number answers discovery requests (below). If that UDP port is busy, discovery is off and the log says so; the rest works.
 - Only `GET` is served; other methods get `501`.
 - Each connection runs on its own thread; HTTP keep-alive is honoured. At most 16 connections are open at once; more are closed right after accept.
+- A request head must arrive within 10 s, and a keep-alive connection may idle that long; then it is closed.
+- A request with an `Origin` header gets `403` on every path: it comes from a web page, and the app never sends one. No CORS headers are sent.
 
 ## Endpoints
 
@@ -15,8 +17,8 @@ Code: `tauri/src-tauri/server/src/lib.rs` (HTTP, sessions), `ws.rs` (framing), `
 | --- | --- | --- |
 | `/ws` | anyone | WebSocket upgrade, then the pairing handshake below. A `t` query parameter (apps up to v1.0 sent the token in the URL) gets `426` before the upgrade. The app sends `/ws?v=2`. |
 | `/status` | anyone | JSON: `app`, `port`, `pairing_url` (without token), `gamepad`, `screen_stream`, `audio_stream`, `display`, `h264` (ffmpeg H.264 encoder or `null`) |
-| `/`, `/index.html`, `/pair` | loopback only | Pairing page with the QR code and URL; others get `403` |
-| `/qr.png` | loopback only | QR code PNG of the pairing URL; others get `403`, `503` if the QR cannot be made |
+| `/`, `/index.html`, `/pair` | loopback only, and `Host` must be `localhost`, `127.0.0.1` or `[::1]` | Pairing page with the QR code and URL; others get `403` |
+| `/qr.png` | same as `/pair` | QR code PNG of the pairing URL; others get `403`, `503` if the QR cannot be made |
 | `/favicon.ico` | anyone | `204` |
 | anything else | anyone | `404` |
 

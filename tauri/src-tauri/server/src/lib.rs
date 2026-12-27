@@ -116,6 +116,10 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(15);
 /// A phone must finish the pairing handshake within this time.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// An HTTP request head must arrive within this time, so idle connections do
+/// not hold the few slots. Also how long a keep-alive connection may idle.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// The socket and the send key of one session.
 struct Writer {
     stream: TcpStream,
@@ -447,6 +451,17 @@ impl Request {
             .map(|(_, v)| v.as_str())
     }
 
+    /// Addressed to this PC by a loopback name. A web page that points its own
+    /// domain at 127.0.0.1 still sends that domain here.
+    fn has_loopback_host(&self) -> bool {
+        let host = self.header("Host").unwrap_or("");
+        let name = match host.rsplit_once(':') {
+            Some((name, port)) if port.bytes().all(|b| b.is_ascii_digit()) => name,
+            _ => host,
+        };
+        name.eq_ignore_ascii_case("localhost") || name == "127.0.0.1" || name == "[::1]"
+    }
+
     fn keep_alive(&self) -> bool {
         let connection = self.header("Connection").unwrap_or("").to_ascii_lowercase();
         if self.version == "HTTP/1.1" {
@@ -519,7 +534,7 @@ fn send_bytes(
     };
     let head = format!(
         "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\
-         Cache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\n{}\r\n",
+         Cache-Control: no-store\r\n{}\r\n",
         body.len(),
         if keep_alive {
             ""
@@ -538,13 +553,17 @@ fn send_bytes(
 struct StopRead {
     stream: TcpStream,
     stop: Arc<AtomicBool>,
-    /// While set, reads fail once this moment has passed (handshake limit).
+    /// While set, reads fail once this moment has passed (request and
+    /// handshake limits), also when the peer keeps sending slowly.
     deadline: Option<Instant>,
 }
 
 impl Read for StopRead {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         loop {
+            if self.deadline.is_some_and(|d| Instant::now() >= d) {
+                return Err(io::Error::new(io::ErrorKind::TimedOut, "too slow"));
+            }
             match self.stream.read(buf) {
                 Err(e)
                     if matches!(
@@ -557,9 +576,6 @@ impl Read for StopRead {
                             io::ErrorKind::ConnectionAborted,
                             "server stopped",
                         ));
-                    }
-                    if self.deadline.is_some_and(|d| Instant::now() >= d) {
-                        return Err(io::Error::new(io::ErrorKind::TimedOut, "too slow"));
                     }
                 }
                 other => return other,
@@ -596,10 +612,14 @@ fn handle_connection(
         deadline: None,
     });
     let mut writer = stream;
+    // A peer that stops reading must not stall this or the stream threads.
+    let _ = writer.set_write_timeout(Some(Duration::from_secs(10)));
     loop {
+        reader.get_mut().deadline = Some(Instant::now() + REQUEST_TIMEOUT);
         let Some(request) = read_request(&mut reader) else {
             return Ok(());
         };
+        reader.get_mut().deadline = None;
         let keep_alive = request.keep_alive();
         if request.method != "GET" {
             send_bytes(
@@ -611,8 +631,23 @@ fn handle_connection(
             )?;
             return Ok(());
         }
+        // Browsers add Origin to WebSockets and cross-site requests. The app
+        // never does, and no web page has business here.
+        if request.header("Origin").is_some() {
+            (services.log)(&format!("[http] refused a web page's request from {}", peer.ip()));
+            send_bytes(
+                &mut writer,
+                403,
+                "text/plain; charset=utf-8",
+                b"web pages may not use KeyDeck",
+                false,
+            )?;
+            return Ok(());
+        }
         let path = request.path.split('?').next().unwrap_or("");
-        let local = peer.ip().is_loopback();
+        // The pairing page holds the token. A browser on this PC also connects
+        // from loopback, so the name it asked for has to be ours as well.
+        let local = peer.ip().is_loopback() && request.has_loopback_host();
         match path {
             "/" | "/index.html" | "/pair" if local => send_bytes(
                 &mut writer,
@@ -813,8 +848,6 @@ fn websocket(
         ws::accept_key(key)
     );
     writer.write_all(response.as_bytes())?;
-    // A phone that stops reading must not stall the stream threads forever.
-    let _ = writer.set_write_timeout(Some(Duration::from_secs(10)));
 
     let peer = peer.ip().to_string();
     let (session, server_proof) =
