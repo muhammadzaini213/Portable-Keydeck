@@ -54,13 +54,17 @@ fn start_server_with(
 }
 
 fn http_get(port: u16, path: &str) -> String {
+    http_get_with(port, path, "Host: localhost\r\n")
+}
+
+fn http_get_with(port: u16, path: &str, headers: &str) -> String {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
     write!(
         stream,
-        "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+        "GET {path} HTTP/1.1\r\n{headers}Connection: close\r\n\r\n"
     )
     .unwrap();
     let mut response = Vec::new();
@@ -548,4 +552,61 @@ fn the_phone_starts_registered_actions_by_id_only() {
     assert!(lines.contains("refused: unknown ID \"ffffffffffffffff\""), "{lines}");
     assert!(lines.contains("refused: actions are turned off"), "{lines}");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn web_pages_cannot_use_the_receiver() {
+    let (mut server, port, token) = test_server();
+    for path in ["/", "/pair", "/qr.png", "/status", "/ws"] {
+        let headers = "Host: localhost\r\nOrigin: https://example.com\r\n";
+        let response = http_get_with(port, path, headers);
+        assert!(response.starts_with("HTTP/1.1 403"), "{path}: {response}");
+        assert!(!response.contains(&token), "{path}");
+    }
+    server.stop();
+}
+
+#[test]
+fn the_pairing_page_needs_a_loopback_name() {
+    let (mut server, port, token) = test_server();
+    for host in ["localhost", "LOCALHOST", "127.0.0.1", "[::1]"] {
+        for host in [host.to_string(), format!("{host}:{port}")] {
+            let response = http_get_with(port, "/pair", &format!("Host: {host}\r\n"));
+            assert!(response.starts_with("HTTP/1.1 200"), "{host}: {response}");
+            assert!(response.contains(&token), "{host}");
+            assert!(!response.contains("Access-Control-Allow-Origin"), "{host}");
+        }
+    }
+    for headers in ["", "Host: example.com\r\n", "Host: 127.0.0.1.example.com\r\n"] {
+        for path in ["/", "/index.html", "/pair", "/qr.png"] {
+            let response = http_get_with(port, path, headers);
+            assert!(response.starts_with("HTTP/1.1 403"), "{headers}{path}: {response}");
+            assert!(!response.contains(&token), "{headers}{path}");
+        }
+    }
+    server.stop();
+}
+
+#[test]
+fn a_slow_request_is_closed() {
+    let (mut server, port) = start_server(None);
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_millis(100)))
+        .unwrap();
+    // Keeps sending header bytes, never finishes the request.
+    let started = Instant::now();
+    let _ = stream.write_all(b"GET /status HTTP/1.1\r\nX: ");
+    let closed = loop {
+        let _ = stream.write_all(b"a");
+        match stream.read(&mut [0u8; 16]) {
+            Ok(0) => break true,
+            Err(e) if !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => break true,
+            _ if started.elapsed() > Duration::from_secs(14) => break false,
+            _ => {}
+        }
+    };
+    assert!(closed, "still open after {:?}", started.elapsed());
+    assert!(started.elapsed() > Duration::from_secs(8), "closed too early");
+    server.stop();
 }
