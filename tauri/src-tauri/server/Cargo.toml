@@ -1,6 +1,6 @@
 [package]
 name = "keydeck-server"
-version = "1.5.2"
+version = "1.5.3"
 description = "KeyDeck PC server: WebSocket input, screen and audio stream"
 edition = "2021"
 license = "GPL-3.0-or-later"
